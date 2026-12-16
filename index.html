@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Speech Translation v2</title>
+</head>
+<body class="mx-auto max-w-[720px] p-4 font-sans">
+<header class="my-[0.83em] flex items-center justify-between gap-4">
+<h2 class="text-2xl font-bold">Live Speech Translation v2</h2>
+<button id="openSettings" type="button" aria-label="Settings" title="Settings" class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] bg-[#f1f1f1] text-[#111]"><i class="fa-solid fa-gear h-5 w-5" aria-hidden="true"></i></button>
+</header>
+<main id="mainPage">
+<button id="start" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white disabled:cursor-default disabled:opacity-50">Start transcription</button>
+<button id="stop" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Stop</button>
+<p class="my-4">The original and translated text are separate live streams and are not aligned sentence by sentence.</p>
+<p class="my-4">A saved key preconnects to Gemini. The connection closes after 90 seconds of inactivity and reconnects when you start. The microphone is enabled only after you start transcription.</p>
+<div id="status" class="mt-2.5 text-[13px] whitespace-pre-wrap text-[#666]">Not started</div>
+<div id="debug" class="mt-2.5 max-h-[220px] overflow-auto rounded-lg bg-[#f8f8f8] p-2.5 text-xs whitespace-pre-wrap"></div>
+<div id="result"></div>
+<div class="flex items-start gap-2.5 rounded-[10px] bg-[#202124] p-2.5">
+<div class="min-w-0 flex-1">
+<div class="mb-1 text-sm text-[#a8c7fa]">Original</div>
+<details id="sourceLanguages" class="relative min-w-0 flex-1 text-[#a8c7fa]">
+<summary id="sourceLanguageSummary" aria-label="Source languages: Japanese" class="flex list-none cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#5f6368] p-3 text-base after:shrink-0 after:content-['▾'] aria-disabled:cursor-default aria-disabled:opacity-50 [&::-webkit-details-marker]:hidden"><span id="sourceLanguageLabel" class="truncate"></span></summary>
+<fieldset id="sourceLanguageOptions" aria-label="Source languages (select multiple)" class="absolute inset-x-0 top-full z-10 mt-1 max-h-[300px] overflow-auto rounded-[10px] border border-[#5f6368] bg-[#202124] p-2 [&_label]:flex [&_label]:cursor-pointer [&_label]:items-center [&_label]:gap-2 [&_label]:p-1.5">
+  <button id="autoDetect" type="button" class="w-full cursor-pointer p-2 text-left text-sm text-[#a8c7fa] disabled:cursor-default disabled:text-[#5f6368]">Auto-detect (clear selection)</button>
+</fieldset>
+</details>
+</div>
+<div class="min-w-0 flex-1">
+<label for="targetLanguage" class="mb-1 block text-sm text-[#a8c7fa]">Translation</label>
+<select id="targetLanguage" aria-label="Translation language" class="w-full min-w-0 rounded-[10px] border border-[#5f6368] bg-[#202124] p-3 text-base text-[#a8c7fa]"></select>
+</div>
+</div>
+<p class="my-4">Select multiple source languages, or leave none selected to auto-detect. Language selections are recognition hints and cannot completely exclude other languages. Speech in the target language may not produce a translation.</p>
+</main>
+<section id="settingsPage" hidden>
+<h3 class="my-4 text-lg font-bold">Settings</h3>
+<h4 class="font-semibold">Get a Gemini API key</h4>
+<ol class="my-2 list-decimal space-y-1 pl-5 text-sm">
+  <li>Sign in to <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Google AI Studio (opens in a new tab)</a>.</li>
+  <li>Select or create a project, then use an existing key or create a new one.</li>
+  <li>Copy the key into the field below. Select Save key if you want to keep it in this browser.</li>
+</ol>
+<p class="my-2 text-sm">Billing may be required, and API usage may incur charges. New keys can take up to a minute to activate.</p>
+<label for="apiKey">Gemini API Key</label>
+<input id="apiKey" type="password" placeholder="Paste your Gemini API key" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
+<div class="mt-2 flex gap-2"><button id="saveKey" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save key</button><button id="clearKey" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear key</button></div>
+<p class="my-4">This app sends the key directly to Gemini from your browser. If saved, it stays in this browser. Never share your key or save it on a shared device.</p>
+<button id="closeSettings" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
+</section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
