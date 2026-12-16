@@ -205,7 +205,11 @@ function sendAudio(session,buffer){
   session.live.sendRealtimeInput({audio:{data:base64,mimeType:"audio/pcm;rate=16000"}});
 }
 function connect(session,apiKey){
-  const client=new GoogleGenAI({apiKey});
+  const client=new GoogleGenAI({apiKey,httpOptions:{apiVersion:"v1beta"}});
+  const liveApiClient=client.live.apiClient;
+  const getWebsocketBaseUrl=liveApiClient.getWebsocketBaseUrl.bind(liveApiClient);
+  // The SDK serializes the host with a trailing slash, then appends another before /ws.
+  liveApiClient.getWebsocketBaseUrl=()=>getWebsocketBaseUrl().replace(/\/+$/,"");
   const abortController=session.abortController=new AbortController();
   return new Promise((resolve,reject)=>{
     let setupComplete=false;

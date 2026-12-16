@@ -128,14 +128,20 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
     }
   }
   class GoogleGenAI {
-    constructor({apiKey}) {
+    constructor({apiKey, httpOptions}) {
       this.apiKey = apiKey;
+      this.apiVersion = httpOptions.apiVersion;
       this.live = {
+        apiClient: {
+          getWebsocketBaseUrl: () => 'wss://generativelanguage.googleapis.com/',
+        },
         connect: params => {
           let resolve;
           let reject;
           const connectionPromise = new Promise((res, rej) => { resolve = res; reject = rej; });
           const connection = new LiveConnection(params, apiKey, resolve, reject);
+          connection.websocketBaseUrl = this.live.apiClient.getWebsocketBaseUrl();
+          connection.apiVersion = this.apiVersion;
           sockets.push(connection);
           params.config.abortSignal.addEventListener('abort', () => connection.close(1000, 'Aborted'));
           return connectionPromise;
@@ -265,6 +271,8 @@ test('preconnects on load without microphone access and reuses the selected lang
   assert.equal(app.microphoneRequests, 0);
   assert.equal(app.sockets.length, 1);
   const ws = app.sockets[0];
+  assert.equal(ws.websocketBaseUrl, 'wss://generativelanguage.googleapis.com');
+  assert.equal(ws.apiVersion, 'v1beta');
   ws.open();
   assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {languageCodes: ['en-US']});
   assert.equal(ws.config.translationConfig.targetLanguageCode, 'ko');
