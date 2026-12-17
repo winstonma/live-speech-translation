@@ -25,11 +25,8 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
       session.stream = null;
     }
   }
-  function cleanup(session) {
-    if (session.timer) env.clearTimeout(session.timer);
-    if (session.setupTimer) env.clearTimeout(session.setupTimer);
-    if (session.idleTimer) env.clearTimeout(session.idleTimer);
-    stopCapture(session);
+  function stopProcessing(session) {
+    if (session.source) session.source.disconnect();
     if (session.processor) {
       session.processor.port.onmessage = null;
       session.processor.disconnect();
@@ -39,6 +36,16 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
       session.gain.disconnect();
       session.gain = null;
     }
+  }
+  function cleanup(session) {
+    const attempt = session.attempt;
+    session.attempt = null;
+    if (attempt) attempt.cancel();
+    if (session.timer) env.clearTimeout(session.timer);
+    if (session.setupTimer) env.clearTimeout(session.setupTimer);
+    if (session.idleTimer) env.clearTimeout(session.idleTimer);
+    stopProcessing(session);
+    stopCapture(session);
     if (session.abortController) {
       session.abortController.abort();
       session.abortController = null;
@@ -100,13 +107,18 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     liveApiClient.getWebsocketBaseUrl = () => getWebsocketBaseUrl().replace(/\/+$/, "");
     const abortController = new AbortController();
     session.abortController = abortController;
+    const attempt = {};
+    session.attempt = attempt;
     return new Promise((resolve, reject) => {
+      attempt.cancel = () => reject(new Error("Connection cancelled."));
       let setupComplete = false;
       let liveConnected = false;
+      let goAway = false;
       const resolveWhenReady = () => {
         if (!setupComplete || !liveConnected) return;
         env.clearTimeout(session.setupTimer);
         session.setupTimer = null;
+        session.liveConnected = true;
         resolve();
       };
       session.setupTimer = env.setTimeout(() => {
@@ -124,11 +136,8 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
             translationConfig: { targetLanguageCode: session.targetLanguage },
           },
           callbacks: {
-            onopen: () => {
-              session.liveConnected = true;
-            },
             onmessage: (msg) => {
-              if (!isCurrent(session)) return;
+              if (!isCurrent(session) || session.attempt !== attempt) return;
               if (msg.setupComplete) {
                 setupComplete = true;
                 resolveWhenReady();
@@ -139,18 +148,47 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
                   ui.setStatus("The preconnection is ending; it will reconnect when you start.");
                   return;
                 }
-                ui.setStatus("The connection is ending soon. Stop and start again.");
+                goAway = true;
+                if (!session.stopping) ui.setStatus("The connection is ending soon; it will reconnect automatically.");
               }
               ui.appendTranscriptions(session.result, msg.serverContent);
             },
             onerror: (event) => {
+              if (!isCurrent(session) || session.attempt !== attempt) return;
               env.console.error("Gemini Live API error", event);
               ui.log("Gemini Live API error: " + (event.message || "check the connection status."));
             },
             onclose: (event) => {
+              if (session.attempt !== attempt) return;
               session.liveConnected = false;
+              session.live = null;
+              env.clearTimeout(session.setupTimer);
+              session.setupTimer = null;
+              if (session.abortController === abortController) session.abortController = null;
               ui.log("Gemini Live API closed code=" + event.code + " reason=" + event.reason);
-              if (!setupComplete)
+              if (goAway && isActive(session) && !session.stopping) {
+                session.attempt = null;
+                stopProcessing(session);
+                session.reconnecting = true;
+                session.interrupted = true;
+                ui.setStatus("Connection interrupted. Reconnecting... Audio during the interruption will be lost.");
+                const connection = Promise.resolve()
+                  .then(() => {
+                    if (isActive(session) && !session.stopping) return connect(session, session.key);
+                  })
+                  .then(() => {
+                    if (!isActive(session) || session.stopping || session.connection !== connection) return;
+                    session.reconnecting = false;
+                    if (session.source) {
+                      startProcessing(session);
+                      setTranscribingStatus(session);
+                    } else
+                      ui.setStatus("Reconnected; waiting for microphone setup. Audio during reconnection was lost.");
+                  })
+                  .catch((err) => fail(session, "Reconnection failed: " + err.message));
+                session.connection = connection;
+                resolve(connection);
+              } else if (!setupComplete)
                 reject(new Error("Connection closed before setup completed (" + event.code + ") " + event.reason));
               else if (isCurrent(session)) {
                 if (session.stopping && event.code === 1000) {
@@ -163,18 +201,17 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
         })
         .then(
           (live) => {
-            session.live = live;
-            if (session.abortController === abortController) session.abortController = null;
-            liveConnected = true;
-            if (!isCurrent(session)) {
-              session.live = null;
-              session.liveConnected = false;
+            if (!isCurrent(session) || session.attempt !== attempt) {
               live.close();
               return;
             }
+            session.live = live;
+            if (session.abortController === abortController) session.abortController = null;
+            liveConnected = true;
             resolveWhenReady();
           },
           (err) => {
+            if (session.attempt !== attempt) return;
             env.clearTimeout(session.setupTimer);
             session.setupTimer = null;
             if (session.abortController === abortController) session.abortController = null;
@@ -182,6 +219,37 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
           },
         );
     });
+  }
+  function setTranscribingStatus(session) {
+    ui.setStatus(session.interrupted ? "Transcribing... Audio during reconnection was lost." : "Transcribing...");
+  }
+  function startProcessing(session) {
+    session.processor = new AudioWorkletNode(session.audioCtx, "pcm-capture");
+    session.processor.onprocessorerror = () => fail(session, "Audio processing failed.");
+    session.processor.port.onmessage = (e) => {
+      if (!isActive(session)) return;
+      if (e.data.audio) sendAudio(session, e.data.audio);
+      if (e.data.done && session.stopping) {
+        if (session.liveConnected && session.live) {
+          session.live.sendRealtimeInput({ audioStreamEnd: true });
+          env.clearTimeout(session.timer);
+          session.timer = env.setTimeout(() => {
+            if (isActive(session)) {
+              cleanup(session);
+              ui.setStatus("Stopped");
+            }
+          }, FINAL_RESULT_TIMEOUT_MS);
+        } else {
+          cleanup(session);
+          ui.setStatus("Stopped");
+        }
+      }
+    };
+    session.gain = session.audioCtx.createGain();
+    session.gain.gain.value = 0;
+    session.source.connect(session.processor);
+    session.processor.connect(session.gain);
+    session.gain.connect(session.audioCtx.destination);
   }
   async function start() {
     if (active) return;
@@ -211,7 +279,7 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
       session.audioCtx = new AudioContextClass();
       if (session.audioCtx.state === "suspended") await session.audioCtx.resume();
       if (!isActive(session)) return;
-      ui.setStatus("Requesting microphone permission...");
+      if (!session.reconnecting) ui.setStatus("Requesting microphone permission...");
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
@@ -237,37 +305,16 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
         URL.revokeObjectURL(workletUrl);
       }
       if (!isActive(session)) return;
-      ui.setStatus("Connecting to Gemini...");
-      await session.connection;
+      if (!session.reconnecting) ui.setStatus("Connecting to Gemini...");
+      while (isActive(session)) {
+        const connection = session.connection;
+        await connection;
+        if (session.connection === connection) break;
+      }
       if (!isActive(session)) return;
       session.source = session.audioCtx.createMediaStreamSource(stream);
-      session.processor = new AudioWorkletNode(session.audioCtx, "pcm-capture");
-      session.processor.onprocessorerror = () => fail(session, "Audio processing failed.");
-      session.processor.port.onmessage = (e) => {
-        if (!isActive(session)) return;
-        if (e.data.audio) sendAudio(session, e.data.audio);
-        if (e.data.done && session.stopping) {
-          if (session.liveConnected && session.live) {
-            session.live.sendRealtimeInput({ audioStreamEnd: true });
-            env.clearTimeout(session.timer);
-            session.timer = env.setTimeout(() => {
-              if (isActive(session)) {
-                cleanup(session);
-                ui.setStatus("Stopped");
-              }
-            }, FINAL_RESULT_TIMEOUT_MS);
-          } else {
-            cleanup(session);
-            ui.setStatus("Stopped");
-          }
-        }
-      };
-      session.gain = session.audioCtx.createGain();
-      session.gain.gain.value = 0;
-      session.source.connect(session.processor);
-      session.processor.connect(session.gain);
-      session.gain.connect(session.audioCtx.destination);
-      ui.setStatus("Transcribing...");
+      startProcessing(session);
+      setTranscribingStatus(session);
     } catch (err) {
       env.console.error(err);
       fail(session, err.message);

@@ -64,7 +64,9 @@ test("worklet resamples to 16 kHz and filters frequencies above Nyquist", async 
 });
 
 function createApp({
+  googleGenAI = null,
   pendingMicrophone = false,
+  ignoreConnectionAbort = false,
   savedKey = null,
   savedLanguage = null,
   savedLanguages = null,
@@ -215,7 +217,8 @@ function createApp({
           connection.websocketBaseUrl = this.live.apiClient.getWebsocketBaseUrl();
           connection.apiVersion = this.apiVersion;
           sockets.push(connection);
-          params.config.abortSignal.addEventListener("abort", () => connection.close(1000, "Aborted"));
+          if (!ignoreConnectionAbort)
+            params.config.abortSignal.addEventListener("abort", () => connection.close(1000, "Aborted"));
           return connectionPromise;
         },
       };
@@ -318,7 +321,7 @@ function createApp({
   };
   const alerts = [];
   const ui = createUI(context);
-  const session = createSessionController({ ui, GoogleGenAI, workletCode, env: context });
+  const session = createSessionController({ ui, GoogleGenAI: googleGenAI || GoogleGenAI, workletCode, env: context });
   ui.bindSession(session);
   return {
     elements,
@@ -629,4 +632,265 @@ test("unexpected socket closure releases the microphone and reports failure", as
   assert.equal(app.track.stopped, true);
   assert.match(app.elements.status.textContent, /Connection interrupted \(1006\)/);
   assert.equal(app.elements.start.disabled, false);
+});
+
+test("goAway reconnects active capture and continues the same transcript without sending gap audio", async () => {
+  const app = createApp();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  const firstWorklet = app.worklets[0];
+  const audio = { audio: new Uint8Array([0, 0]).buffer };
+  firstWorklet.port.onmessage({ data: audio });
+  first.message({ serverContent: { inputTranscription: { text: "before" } } });
+  first.message({ goAway: {} });
+  first.message({ serverContent: { outputTranscription: { text: "final" } } });
+  assert.equal(first.sent.length, 1);
+  assert.match(app.elements.status.textContent, /ending soon/);
+
+  first.close(1000, "Go away");
+  await settle();
+  assert.equal(firstWorklet.disconnected, true);
+  assert.equal(firstWorklet.port.onmessage, null);
+  assert.equal(app.track.stopped, false);
+  assert.equal(app.microphoneRequests, 1);
+  assert.match(app.elements.status.textContent, /Reconnecting.*lost/);
+  const second = app.sockets[1];
+  assert.equal(second.apiKey, first.apiKey);
+  assert.deepEqual(second.config.inputAudioTranscription, first.config.inputAudioTranscription);
+  assert.deepEqual(second.config.translationConfig, first.config.translationConfig);
+  second.open();
+  await settle();
+  assert.equal(app.worklets.length, 1);
+  assert.equal(second.sent.length, 0);
+  second.message({ setupComplete: {} });
+  await settle();
+  assert.equal(app.worklets.length, 2);
+  app.worklets[1].port.onmessage({ data: audio });
+  second.message({ serverContent: { inputTranscription: { text: " after" } } });
+  assert.equal(second.sent.length, 1);
+  assert.equal(app.elements.result.children.length, 1);
+  assert.equal(app.elements.result.children[0].children[1].textContent, "before after");
+  assert.equal(app.elements.result.children[0].children[3].textContent, "final");
+  assert.match(app.elements.status.textContent, /Transcribing.*lost/);
+});
+
+test("Stop cancels recovery even when the SDK ignores abort and closes a late connection", async () => {
+  const app = createApp({ ignoreConnectionAbort: true });
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  const second = app.sockets[1];
+  app.elements.stop.onclick();
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.status.textContent, "Stopped");
+  second.open();
+  second.message({ setupComplete: {} });
+  await settle();
+  assert.equal(second.readyState, 3);
+  assert.equal(app.worklets.length, 1);
+  assert.equal(app.elements.status.textContent, "Stopped");
+});
+
+test("Stop after goAway but before close does not reconnect", async () => {
+  const app = createApp();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  app.elements.stop.onclick();
+  first.close(1000);
+  await settle();
+  assert.equal(app.sockets.length, 1);
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.elements.status.textContent, "Stopped");
+});
+
+test("Stop cancels a recovery before the replacement connection is created", async () => {
+  const app = createApp();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  first.close(1000);
+  await Promise.resolve();
+  app.elements.stop.onclick();
+  await settle();
+  assert.equal(app.sockets.length, 1);
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.elements.status.textContent, "Stopped");
+});
+
+test("reconnection failure releases capture and reports the error", async () => {
+  const app = createApp();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  app.sockets[1].close(1006, "offline");
+  await settle();
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.elements.start.disabled, false);
+  assert.match(app.elements.status.textContent, /Reconnection failed:.*offline/);
+});
+
+test("reconnection timeout releases capture and reports the error", async () => {
+  const app = createApp();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  assert.equal(app.timers.size, 1);
+  [...app.timers.values()][0]();
+  await settle();
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.elements.start.disabled, false);
+  assert.match(app.elements.status.textContent, /Reconnection failed: Timed out/);
+});
+
+test("goAway while starting waits for the replacement connection", async () => {
+  const app = createApp({ pendingMicrophone: true });
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await settle();
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  app.resolveMicrophone(app.stream);
+  await settle();
+  assert.equal(app.worklets.length, 0);
+  assert.match(app.elements.status.textContent, /Reconnecting/);
+  const second = app.sockets[1];
+  second.open();
+  second.message({ setupComplete: {} });
+  await starting;
+  assert.equal(app.worklets.length, 1);
+  assert.equal(app.microphoneRequests, 1);
+  assert.match(app.elements.status.textContent, /Transcribing.*lost/);
+});
+
+test("reconnect completing before the microphone is ready reports waiting status", async () => {
+  const app = createApp({ pendingMicrophone: true });
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ setupComplete: {} });
+  await settle();
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  const second = app.sockets[1];
+  second.open();
+  second.message({ setupComplete: {} });
+  await settle();
+  assert.match(app.elements.status.textContent, /waiting for microphone setup/);
+  assert.equal(app.worklets.length, 0);
+  app.resolveMicrophone(app.stream);
+  await starting;
+  assert.equal(app.worklets.length, 1);
+  assert.match(app.elements.status.textContent, /Transcribing.*lost/);
+});
+
+test("stopping recovery unblocks a pending start even if the SDK ignores abort", async () => {
+  const app = createApp({ ignoreConnectionAbort: true });
+  const starting = app.elements.start.onclick();
+  await settle();
+  const first = app.sockets[0];
+  first.open();
+  first.message({ goAway: {} });
+  first.close(1000);
+  await settle();
+  assert.equal(app.sockets.length, 2);
+  app.elements.stop.onclick();
+  await starting;
+  assert.equal(app.track.stopped, true);
+  assert.equal(app.worklets.length, 0);
+  assert.equal(app.elements.status.textContent, "Stopped");
+});
+
+test("goAway recovery works with the browser SDK and a fake WebSocket", async () => {
+  const { GoogleGenAI } = await import("@google/genai/web");
+  const originalWebSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+  const sockets = [];
+  class WebSocket {
+    constructor() {
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(message) {
+      this.sent.push(JSON.parse(message));
+    }
+    open() {
+      this.onopen({});
+    }
+    message(data) {
+      this.onmessage({ data: JSON.stringify(data) });
+    }
+    close() {
+      this.closed = true;
+      queueMicrotask(() => this.onclose({ code: 1000, reason: "" }));
+    }
+  }
+  globalThis.WebSocket = WebSocket;
+  try {
+    const app = createApp({ googleGenAI: GoogleGenAI });
+    const starting = app.elements.start.onclick();
+    const first = sockets[0];
+    first.open();
+    await new Promise(setImmediate);
+    first.message({ setupComplete: {} });
+    await starting;
+    first.message({ goAway: { timeLeft: "1s" } });
+    first.close();
+    await new Promise(setImmediate);
+    assert.equal(sockets.length, 2);
+    const second = sockets[1];
+    second.open();
+    await new Promise(setImmediate);
+    second.message({ setupComplete: {} });
+    await new Promise(setImmediate);
+    assert.equal(app.worklets.length, 2);
+    app.worklets[1].port.onmessage({ data: { audio: new Uint8Array([0, 0]).buffer } });
+    assert.equal(second.sent[1].realtimeInput.audio.mimeType, "audio/pcm;rate=16000");
+    second.message({ serverContent: { outputTranscription: { text: "resumed" } } });
+    assert.equal(app.elements.result.children[0].children[3].textContent, "resumed");
+    second.message({ goAway: { timeLeft: "1s" } });
+    second.close();
+    await new Promise(setImmediate);
+    const third = sockets[2];
+    app.elements.stop.onclick();
+    assert.equal(app.track.stopped, true);
+    third.open();
+    await new Promise(setImmediate);
+    third.message({ setupComplete: {} });
+    await new Promise(setImmediate);
+    assert.equal(third.closed, true);
+    assert.equal(app.worklets.length, 2);
+    assert.equal(app.elements.status.textContent, "Stopped");
+  } finally {
+    if (originalWebSocket) Object.defineProperty(globalThis, "WebSocket", originalWebSocket);
+    else delete globalThis.WebSocket;
+  }
 });
