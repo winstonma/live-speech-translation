@@ -8,9 +8,12 @@
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm check
 pnpm test
 pnpm dev
 ```
+
+`pnpm check` 會使用 Biome 檢查格式與程式碼；可執行 `pnpm format` 自動格式化。
 
 開啟 Vite 顯示的 localhost 網址。麥克風需要 HTTPS 或 localhost。正式建置及本機預覽：
 
@@ -27,7 +30,7 @@ pnpm preview
 2. 在儲存庫的 **Settings → Pages → Build and deployment** 將來源設為 **GitHub Actions**。
 3. 推送到預設分支，或在 **Actions → Test and deploy** 手動執行工作流程。
 
-工作流程會在推送和 Pull Request 時執行測試及建置，只有預設分支會部署。部署完成後可在 Pages 設定或工作流程的部署環境中查看網站網址。
+工作流程會在推送和 Pull Request 時檢查格式及程式碼、執行測試及建置，只有預設分支會部署。Dependabot 每週檢查 pnpm 套件與 GitHub Actions 更新。部署完成後可在 Pages 設定或工作流程的部署環境中查看網站網址。
 
 ## 圖示授權
 

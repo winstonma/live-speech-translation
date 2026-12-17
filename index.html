@@ -11,8 +11,8 @@
 <button id="openSettings" type="button" aria-label="Settings" title="Settings" class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] bg-[#f1f1f1] text-[#111]"><i class="fa-solid fa-gear h-5 w-5" aria-hidden="true"></i></button>
 </header>
 <main id="mainPage">
-<button id="start" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white disabled:cursor-default disabled:opacity-50">Start transcription</button>
-<button id="stop" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Stop</button>
+<button id="start" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white disabled:cursor-default disabled:opacity-50">Start transcription</button>
+<button id="stop" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Stop</button>
 <p class="my-4">The original and translated text are separate live streams and are not aligned sentence by sentence.</p>
 <p class="my-4">A saved key preconnects to Gemini. The connection closes after 90 seconds of inactivity and reconnects when you start. The microphone is enabled only after you start transcription.</p>
 <div id="status" class="mt-2.5 text-[13px] whitespace-pre-wrap text-[#666]">Not started</div>
@@ -46,9 +46,9 @@
 <p class="my-2 text-sm">Billing may be required, and API usage may incur charges. New keys can take up to a minute to activate.</p>
 <label for="apiKey">Gemini API Key</label>
 <input id="apiKey" type="password" placeholder="Paste your Gemini API key" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
-<div class="mt-2 flex gap-2"><button id="saveKey" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save key</button><button id="clearKey" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear key</button></div>
+<div class="mt-2 flex gap-2"><button id="saveKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save key</button><button id="clearKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear key</button></div>
 <p class="my-4">This app sends the key directly to Gemini from your browser. If saved, it stays in this browser. Never share your key or save it on a shared device.</p>
-<button id="closeSettings" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
+<button id="closeSettings" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
 </section>
 <script type="module" src="/src/main.js"></script>
 </body>

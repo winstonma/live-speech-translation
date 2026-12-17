@@ -1,44 +1,50 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const languageData = require('../src/languages.js');
-const {createSessionController} = require('../src/session.js');
-const {createUI} = require('../src/ui.js');
-const workletCode = fs.readFileSync(require('node:path').join(__dirname, '../src/pcm-capture.mjs'), 'utf8');
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const languageData = require("../src/languages.js");
+const { createSessionController } = require("../src/session.js");
+const { createUI } = require("../src/ui.js");
+const workletCode = fs.readFileSync(require("node:path").join(__dirname, "../src/pcm-capture.mjs"), "utf8");
 
 function resample(Processor, rate, frequency) {
   const chunks = [];
   globalThis.sampleRate = rate;
   const processor = new Processor();
-  processor.port.postMessage = message => { if (message.audio) chunks.push(message.audio); };
+  processor.port.postMessage = (message) => {
+    if (message.audio) chunks.push(message.audio);
+  };
   for (let offset = 0; offset < rate; offset += 128) {
     const length = Math.min(128, rate - offset);
-    const input = Float32Array.from({length}, (_, i) =>
-      0.5 * Math.sin(2 * Math.PI * frequency * (offset + i) / rate));
+    const input = Float32Array.from(
+      { length },
+      (_, i) => 0.5 * Math.sin((2 * Math.PI * frequency * (offset + i)) / rate),
+    );
     processor.process([[input]]);
   }
-  processor.port.onmessage({data: 'flush'});
-  const values = chunks.flatMap(buffer => {
+  processor.port.onmessage({ data: "flush" });
+  const values = chunks.flatMap((buffer) => {
     const view = new DataView(buffer);
-    return Array.from({length: view.byteLength / 2}, (_, i) => view.getInt16(i * 2, true) / 32768);
+    return Array.from({ length: view.byteLength / 2 }, (_, i) => view.getInt16(i * 2, true) / 32768);
   });
   const rms = Math.sqrt(values.slice(100, -100).reduce((sum, value) => sum + value * value, 0) / (values.length - 200));
-  return {length: values.length, rms};
+  return { length: values.length, rms };
 }
 
-test('worklet resamples to 16 kHz and filters frequencies above Nyquist', async () => {
-  const globals = ['AudioWorkletProcessor', 'registerProcessor', 'sampleRate'];
-  const descriptors = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name));
+test("worklet resamples to 16 kHz and filters frequencies above Nyquist", async () => {
+  const globals = ["AudioWorkletProcessor", "registerProcessor", "sampleRate"];
+  const descriptors = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   let Processor;
   globalThis.AudioWorkletProcessor = class {
-    constructor() { this.port = {}; }
+    constructor() {
+      this.port = {};
+    }
   };
   globalThis.registerProcessor = (name, processor) => {
-    assert.equal(name, 'pcm-capture');
+    assert.equal(name, "pcm-capture");
     Processor = processor;
   };
   try {
-    await import('../src/pcm-capture.mjs');
+    await import("../src/pcm-capture.mjs");
     assert.ok(Processor);
     for (const rate of [16000, 44100, 48000]) {
       const speech = resample(Processor, rate, 1000);
@@ -57,42 +63,92 @@ test('worklet resamples to 16 kHz and filters frequencies above Nyquist', async 
   }
 });
 
-function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = null, savedLanguages = null, savedTarget = null} = {}) {
+function createApp({
+  pendingMicrophone = false,
+  savedKey = null,
+  savedLanguage = null,
+  savedLanguages = null,
+  savedTarget = null,
+} = {}) {
   const elements = {};
-  function element(tagName = 'div') {
+  function element(tagName = "div") {
     return {
-      tagName, textContent: '', value: '', checked: false, disabled: false, children: [],
-      appendChild(child) { this.children.push(child); child.parentElement = this; },
-      setAttribute(name, value) { this[name] = value; },
+      tagName,
+      textContent: "",
+      value: "",
+      checked: false,
+      disabled: false,
+      children: [],
+      appendChild(child) {
+        this.children.push(child);
+        child.parentElement = this;
+      },
+      setAttribute(name, value) {
+        this[name] = value;
+      },
     };
   }
-  for (const id of ['mainPage', 'settingsPage', 'openSettings', 'closeSettings', 'apiKey', 'saveKey', 'clearKey', 'sourceLanguages', 'sourceLanguageOptions', 'sourceLanguageLabel', 'sourceLanguageSummary', 'autoDetect', 'targetLanguage', 'start', 'stop', 'status', 'debug', 'result']) {
-    elements[id] = element(id === 'targetLanguage' ? 'select' : id === 'sourceLanguageOptions' ? 'fieldset' : 'div');
+  for (const id of [
+    "mainPage",
+    "settingsPage",
+    "openSettings",
+    "closeSettings",
+    "apiKey",
+    "saveKey",
+    "clearKey",
+    "sourceLanguages",
+    "sourceLanguageOptions",
+    "sourceLanguageLabel",
+    "sourceLanguageSummary",
+    "autoDetect",
+    "targetLanguage",
+    "start",
+    "stop",
+    "status",
+    "debug",
+    "result",
+  ]) {
+    elements[id] = element(id === "targetLanguage" ? "select" : id === "sourceLanguageOptions" ? "fieldset" : "div");
   }
   elements.settingsPage.hidden = true;
-  elements.apiKey.value = 'test-key';
+  elements.apiKey.value = "test-key";
   const sourceOptions = [];
-  elements.sourceLanguageOptions.appendChild = child => {
+  elements.sourceLanguageOptions.appendChild = (child) => {
     child.parentElement = elements.sourceLanguageOptions;
     elements.sourceLanguageOptions.children.push(child);
-    for (const input of child.children.filter(item => item.tagName === 'input')) sourceOptions.push(input);
+    for (const input of child.children.filter((item) => item.tagName === "input")) sourceOptions.push(input);
   };
   elements.sourceLanguageOptions.querySelectorAll = () => sourceOptions;
-  Object.defineProperty(elements.targetLanguage, 'options', {
-    get() { return this.children; },
+  Object.defineProperty(elements.targetLanguage, "options", {
+    get() {
+      return this.children;
+    },
   });
-  elements.sourceLanguages.contains = target => [
-    elements.sourceLanguages, elements.sourceLanguageSummary, elements.sourceLanguageOptions,
-    elements.autoDetect, ...sourceOptions,
-  ].includes(target);
-  Object.defineProperty(elements.targetLanguage, 'selectedOptions', {
-    get() { return this.options.filter(option => option.value === this.value); },
+  elements.sourceLanguages.contains = (target) =>
+    [
+      elements.sourceLanguages,
+      elements.sourceLanguageSummary,
+      elements.sourceLanguageOptions,
+      elements.autoDetect,
+      ...sourceOptions,
+    ].includes(target);
+  Object.defineProperty(elements.targetLanguage, "selectedOptions", {
+    get() {
+      return this.options.filter((option) => option.value === this.value);
+    },
   });
-  const track = {stopped: false, stop() { this.stopped = true; }};
-  const stream = {getTracks: () => [track], getAudioTracks: () => [track]};
+  const track = {
+    stopped: false,
+    stop() {
+      this.stopped = true;
+    },
+  };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   let resolveMicrophone;
   const microphone = pendingMicrophone
-    ? new Promise(resolve => { resolveMicrophone = resolve; })
+    ? new Promise((resolve) => {
+        resolveMicrophone = resolve;
+      })
     : Promise.resolve(stream);
   const timers = new Map();
   let nextTimer = 0;
@@ -102,8 +158,12 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
       this.connection = connection;
       this.sent = connection.sent;
     }
-    sendRealtimeInput(message) { this.sent.push(message); }
-    close() { this.connection.close(1000, 'Done'); }
+    sendRealtimeInput(message) {
+      this.sent.push(message);
+    }
+    close() {
+      this.connection.close(1000, "Done");
+    }
   }
   class LiveConnection {
     constructor(params, apiKey, resolve, reject) {
@@ -124,33 +184,38 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
       this.callbacks.onopen?.();
       this.resolve(this.session);
     }
-    message(data) { this.callbacks.onmessage(data); }
-    close(code = 1000, reason = '') {
+    message(data) {
+      this.callbacks.onmessage(data);
+    }
+    close(code = 1000, reason = "") {
       if (this.readyState === 3) return;
       this.readyState = 3;
       queueMicrotask(() => {
-        this.callbacks.onclose?.({code, reason});
+        this.callbacks.onclose?.({ code, reason });
         if (!this.opened) this.reject(new Error(`Connection closed (${code}) ${reason}`));
       });
     }
   }
   class GoogleGenAI {
-    constructor({apiKey, httpOptions}) {
+    constructor({ apiKey, httpOptions }) {
       this.apiKey = apiKey;
       this.apiVersion = httpOptions.apiVersion;
       this.live = {
         apiClient: {
-          getWebsocketBaseUrl: () => 'wss://generativelanguage.googleapis.com/',
+          getWebsocketBaseUrl: () => "wss://generativelanguage.googleapis.com/",
         },
-        connect: params => {
+        connect: (params) => {
           let resolve;
           let reject;
-          const connectionPromise = new Promise((res, rej) => { resolve = res; reject = rej; });
+          const connectionPromise = new Promise((res, rej) => {
+            resolve = res;
+            reject = rej;
+          });
           const connection = new LiveConnection(params, apiKey, resolve, reject);
           connection.websocketBaseUrl = this.live.apiClient.getWebsocketBaseUrl();
           connection.apiVersion = this.apiVersion;
           sockets.push(connection);
-          params.config.abortSignal.addEventListener('abort', () => connection.close(1000, 'Aborted'));
+          params.config.abortSignal.addEventListener("abort", () => connection.close(1000, "Aborted"));
           return connectionPromise;
         },
       };
@@ -158,134 +223,204 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
   }
   class Node {
     connect() {}
-    disconnect() { this.disconnected = true; }
+    disconnect() {
+      this.disconnected = true;
+    }
   }
   const workletBlobs = [];
   const workletModuleUrls = [];
   class AudioContext {
     constructor() {
-      this.state = 'running';
+      this.state = "running";
       this.sampleRate = 48000;
-      this.audioWorklet = {addModule: async url => { workletModuleUrls.push(url); }};
+      this.audioWorklet = {
+        addModule: async (url) => {
+          workletModuleUrls.push(url);
+        },
+      };
       this.destination = {};
     }
-    createMediaStreamSource() { return new Node(); }
-    createGain() { return Object.assign(new Node(), {gain: {value: 1}}); }
-    close() { this.state = 'closed'; return Promise.resolve(); }
+    createMediaStreamSource() {
+      return new Node();
+    }
+    createGain() {
+      return Object.assign(new Node(), { gain: { value: 1 } });
+    }
+    close() {
+      this.state = "closed";
+      return Promise.resolve();
+    }
   }
   class AudioWorkletNode extends Node {
     constructor() {
       super();
-      this.port = {postMessage: message => { this.lastMessage = message; }};
+      this.port = {
+        postMessage: (message) => {
+          this.lastMessage = message;
+        },
+      };
       worklets.push(this);
     }
   }
   const worklets = [];
   const storage = new Map();
-  if (savedKey !== null) storage.set('gemini_api_key', savedKey);
-  if (savedLanguage !== null) storage.set('source_language', savedLanguage);
-  if (savedLanguages !== null) storage.set('source_languages', savedLanguages);
-  if (savedTarget !== null) storage.set('target_language', savedTarget);
+  if (savedKey !== null) storage.set("gemini_api_key", savedKey);
+  if (savedLanguage !== null) storage.set("source_language", savedLanguage);
+  if (savedLanguages !== null) storage.set("source_languages", savedLanguages);
+  if (savedTarget !== null) storage.set("target_language", savedTarget);
   let microphoneRequests = 0;
   const documentListeners = {};
   const context = {
     document: {
-      getElementById: id => elements[id], createElement: element,
-      addEventListener: (type, listener) => { documentListeners[type] = listener; },
+      getElementById: (id) => elements[id],
+      createElement: element,
+      addEventListener: (type, listener) => {
+        documentListeners[type] = listener;
+      },
     },
-    window: {AudioContext},
-    navigator: {mediaDevices: {getUserMedia: () => { microphoneRequests++; return microphone; }}},
+    window: { AudioContext },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: () => {
+          microphoneRequests++;
+          return microphone;
+        },
+      },
+    },
     localStorage: {
-      getItem: key => storage.get(key) ?? null,
+      getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
-      removeItem: key => storage.delete(key),
+      removeItem: (key) => storage.delete(key),
     },
-    GoogleGenAI, AbortController, AudioWorkletNode, Blob, workletCode,
-    URL: {createObjectURL: blob => { workletBlobs.push(blob); return 'blob:test'; }, revokeObjectURL() {}},
-    btoa: value => Buffer.from(value, 'binary').toString('base64'),
-    setTimeout: fn => { const id = ++nextTimer; timers.set(id, fn); return id; },
-    clearTimeout: id => timers.delete(id),
-    console: {log() {}, error() {}},
-    alert: message => { alerts.push(message); },
+    GoogleGenAI,
+    AbortController,
+    AudioWorkletNode,
+    Blob,
+    workletCode,
+    URL: {
+      createObjectURL: (blob) => {
+        workletBlobs.push(blob);
+        return "blob:test";
+      },
+      revokeObjectURL() {},
+    },
+    btoa: (value) => Buffer.from(value, "binary").toString("base64"),
+    setTimeout: (fn) => {
+      const id = ++nextTimer;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+    console: { log() {}, error() {} },
+    alert: (message) => {
+      alerts.push(message);
+    },
   };
   const alerts = [];
   const ui = createUI(context);
-  const session = createSessionController({ui, GoogleGenAI, workletCode, env: context});
+  const session = createSessionController({ ui, GoogleGenAI, workletCode, env: context });
   ui.bindSession(session);
-  return {elements, sourceOptions, documentListeners, track, stream, sockets, worklets, workletBlobs, workletModuleUrls, timers, resolveMicrophone, storage, alerts, window: context.window, get microphoneRequests() { return microphoneRequests; }};
+  return {
+    elements,
+    sourceOptions,
+    documentListeners,
+    track,
+    stream,
+    sockets,
+    worklets,
+    workletBlobs,
+    workletModuleUrls,
+    timers,
+    resolveMicrophone,
+    storage,
+    alerts,
+    window: context.window,
+    get microphoneRequests() {
+      return microphoneRequests;
+    },
+  };
 }
 
 async function settle() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-test('source language menu closes only when clicking outside', () => {
+test("source language menu closes only when clicking outside", () => {
   const app = createApp();
   app.elements.sourceLanguages.open = true;
-  app.documentListeners.click({target: app.sourceOptions[0]});
+  app.documentListeners.click({ target: app.sourceOptions[0] });
   assert.equal(app.elements.sourceLanguages.open, true);
-  app.documentListeners.click({target: app.elements.targetLanguage});
+  app.documentListeners.click({ target: app.elements.targetLanguage });
   assert.equal(app.elements.sourceLanguages.open, false);
 });
 
-test('renders source and target languages from the language data', () => {
+test("renders source and target languages from the language data", () => {
   const app = createApp();
   assert.deepEqual(
-    app.sourceOptions.map(option => option.value),
-    Array.from(languageData.SOURCE_LANGUAGES, language => language.code),
+    app.sourceOptions.map((option) => option.value),
+    Array.from(languageData.SOURCE_LANGUAGES, (language) => language.code),
   );
   assert.deepEqual(
-    app.elements.targetLanguage.options.map(option => option.value),
-    Array.from(languageData.TARGET_LANGUAGES, language => language.code),
+    app.elements.targetLanguage.options.map((option) => option.value),
+    Array.from(languageData.TARGET_LANGUAGES, (language) => language.code),
   );
-  assert.deepEqual(app.sourceOptions.filter(option => option.checked).map(option => option.value), ['ja']);
-  assert.equal(app.elements.targetLanguage.value, 'zh-Hant');
+  assert.deepEqual(
+    app.sourceOptions.filter((option) => option.checked).map((option) => option.value),
+    ["ja"],
+  );
+  assert.equal(app.elements.targetLanguage.value, "zh-Hant");
   assert.equal(app.sourceOptions.length, 106);
   assert.equal(app.elements.targetLanguage.options.length, 106);
-  assert.equal(new Set(app.sourceOptions.map(option => option.value)).size, 106);
-  for (const code of ['ceb', 'en-NG', 'fy', 'nb', 'pt-PT']) {
-    assert.ok(app.sourceOptions.some(option => option.value === code), `${code} source option`);
-    assert.ok(app.elements.targetLanguage.options.some(option => option.value === code), `${code} target option`);
+  assert.equal(new Set(app.sourceOptions.map((option) => option.value)).size, 106);
+  for (const code of ["ceb", "en-NG", "fy", "nb", "pt-PT"]) {
+    assert.ok(
+      app.sourceOptions.some((option) => option.value === code),
+      `${code} source option`,
+    );
+    assert.ok(
+      app.elements.targetLanguage.options.some((option) => option.value === code),
+      `${code} target option`,
+    );
   }
 });
 
-test('settings navigation preserves key storage and restores the saved key', () => {
+test("settings navigation preserves key storage and restores the saved key", () => {
   const app = createApp();
   app.elements.openSettings.onclick();
   assert.equal(app.elements.mainPage.hidden, true);
   assert.equal(app.elements.openSettings.hidden, true);
   assert.equal(app.elements.settingsPage.hidden, false);
-  app.elements.apiKey.value = ' saved-key ';
+  app.elements.apiKey.value = " saved-key ";
   app.elements.saveKey.onclick();
-  assert.equal(app.storage.get('gemini_api_key'), 'saved-key');
-  assert.equal(app.alerts.at(-1), 'Saved.');
+  assert.equal(app.storage.get("gemini_api_key"), "saved-key");
+  assert.equal(app.alerts.at(-1), "Saved.");
   app.elements.closeSettings.onclick();
   assert.equal(app.elements.settingsPage.hidden, true);
   assert.equal(app.elements.mainPage.hidden, false);
   assert.equal(app.elements.openSettings.hidden, false);
-  app.elements.apiKey.value = '';
+  app.elements.apiKey.value = "";
   app.window.onload();
-  assert.equal(app.elements.apiKey.value, 'saved-key');
+  assert.equal(app.elements.apiKey.value, "saved-key");
   app.elements.clearKey.onclick();
-  assert.equal(app.storage.has('gemini_api_key'), false);
-  assert.equal(app.elements.apiKey.value, '');
+  assert.equal(app.storage.has("gemini_api_key"), false);
+  assert.equal(app.elements.apiKey.value, "");
   app.elements.start.onclick();
   assert.match(app.alerts.at(-1), /Settings/);
   assert.equal(app.sockets[0].readyState, 3);
 });
 
-test('preconnects on load without microphone access and reuses the selected languages', async () => {
-  const app = createApp({savedKey: 'saved-key', savedLanguage: 'en-US', savedTarget: 'ko'});
+test("preconnects on load without microphone access and reuses the selected languages", async () => {
+  const app = createApp({ savedKey: "saved-key", savedLanguage: "en-US", savedTarget: "ko" });
   app.window.onload();
   assert.equal(app.microphoneRequests, 0);
   assert.equal(app.sockets.length, 1);
   const ws = app.sockets[0];
-  assert.equal(ws.websocketBaseUrl, 'wss://generativelanguage.googleapis.com');
-  assert.equal(ws.apiVersion, 'v1beta');
+  assert.equal(ws.websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+  assert.equal(ws.apiVersion, "v1beta");
   ws.open();
-  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {languageCodes: ['en-US']});
-  assert.equal(ws.config.translationConfig.targetLanguageCode, 'ko');
-  ws.message({setupComplete: {}});
+  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), { languageCodes: ["en-US"] });
+  assert.equal(ws.config.translationConfig.targetLanguageCode, "ko");
+  ws.message({ setupComplete: {} });
   await settle();
   assert.match(app.elements.status.textContent, /Connected/);
   const starting = app.elements.start.onclick();
@@ -295,79 +430,81 @@ test('preconnects on load without microphone access and reuses the selected lang
   assert.equal(app.elements.sourceLanguageOptions.disabled, true);
   assert.equal(app.elements.targetLanguage.disabled, true);
   assert.equal(app.worklets.length, 1);
-  assert.equal(app.elements.result.children[0].children[2].textContent, 'Korean');
+  assert.equal(app.elements.result.children[0].children[2].textContent, "Korean");
 });
 
-test('language changes replace the preconnection and automatic detection sends no hint', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("language changes replace the preconnection and automatic detection sends no hint", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
   const old = app.sockets[0];
   app.elements.autoDetect.onclick();
   assert.equal(old.readyState, 3);
-  assert.equal(app.storage.get('source_languages'), '');
+  assert.equal(app.storage.get("source_languages"), "");
   const ws = app.sockets[1];
   ws.open();
   assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {});
-  ws.message({setupComplete: {}});
+  ws.message({ setupComplete: {} });
   await settle();
   assert.match(app.elements.status.textContent, /Connected/);
 });
 
-test('multiple source languages are persisted, restored, and sent as hints', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("multiple source languages are persisted, restored, and sent as hints", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
-  const english = app.sourceOptions.find(option => option.value === 'en-US');
+  const english = app.sourceOptions.find((option) => option.value === "en-US");
   english.checked = true;
   english.onchange();
   assert.equal(app.sockets[0].readyState, 3);
-  assert.equal(app.storage.get('source_languages'), 'en-US,ja');
-  assert.equal(app.elements.sourceLanguageLabel.textContent, 'English (US), Japanese');
+  assert.equal(app.storage.get("source_languages"), "en-US,ja");
+  assert.equal(app.elements.sourceLanguageLabel.textContent, "English (US), Japanese");
   const ws = app.sockets[1];
   ws.open();
-  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {languageCodes: ['en-US', 'ja']});
-  ws.message({setupComplete: {}});
+  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), { languageCodes: ["en-US", "ja"] });
+  ws.message({ setupComplete: {} });
   await settle();
-  const restored = createApp({savedKey: 'saved-key', savedLanguages: app.storage.get('source_languages')});
+  const restored = createApp({ savedKey: "saved-key", savedLanguages: app.storage.get("source_languages") });
   restored.window.onload();
-  assert.equal(restored.elements.sourceLanguageLabel.textContent, 'English (US), Japanese');
+  assert.equal(restored.elements.sourceLanguageLabel.textContent, "English (US), Japanese");
   restored.sockets[0].open();
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(restored.sockets[0].config.inputAudioTranscription)),
-    {languageCodes: ['en-US', 'ja']},
-  );
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.sockets[0].config.inputAudioTranscription)), {
+    languageCodes: ["en-US", "ja"],
+  });
 });
 
-test('restores legacy source language codes', () => {
+test("restores legacy source language codes", () => {
   const app = createApp({
-    savedLanguages: 'ja-JP,en-US,zh-TW,zh-CN,ko-KR,fr-FR,de-DE,es-ES,pt-BR,it-IT',
+    savedLanguages: "ja-JP,en-US,zh-TW,zh-CN,ko-KR,fr-FR,de-DE,es-ES,pt-BR,it-IT",
   });
   app.window.onload();
-  const selected = app.sourceOptions.filter(option => option.checked).map(option => option.value).sort();
-  assert.deepEqual(selected, ['de', 'en-US', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans', 'zh-Hant']);
+  const selected = app.sourceOptions
+    .filter((option) => option.checked)
+    .map((option) => option.value)
+    .sort();
+  assert.deepEqual(selected, ["de", "en-US", "es", "fr", "it", "ja", "ko", "pt-BR", "zh-Hans", "zh-Hant"]);
 });
 
-test('target changes update persisted settings and replace the connection', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("target changes update persisted settings and replace the connection", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
-  app.elements.targetLanguage.value = 'en';
+  app.elements.targetLanguage.value = "en";
   app.elements.targetLanguage.onchange();
   assert.equal(app.sockets[0].readyState, 3);
-  assert.equal(app.storage.get('target_language'), 'en');
+  assert.equal(app.storage.get("target_language"), "en");
   const ws = app.sockets[1];
   ws.open();
-  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {languageCodes: ['ja']});
-  assert.equal(ws.config.translationConfig.targetLanguageCode, 'en');
-  ws.message({setupComplete: {}});
+  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), { languageCodes: ["ja"] });
+  assert.equal(ws.config.translationConfig.targetLanguageCode, "en");
+  ws.message({ setupComplete: {} });
   await settle();
   assert.match(app.elements.status.textContent, /Connected/);
 });
 
-test('expired preconnection is closed and Start establishes a new one', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("expired preconnection is closed and Start establishes a new one", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
   const old = app.sockets[0];
   old.open();
-  old.message({setupComplete: {}});
+  old.message({ setupComplete: {} });
   await settle();
   assert.equal(app.timers.size, 1);
   [...app.timers.values()][0]();
@@ -377,13 +514,13 @@ test('expired preconnection is closed and Start establishes a new one', async ()
   await settle();
   const ws = app.sockets[1];
   ws.open();
-  ws.message({setupComplete: {}});
+  ws.message({ setupComplete: {} });
   await starting;
   assert.equal(app.worklets.length, 1);
 });
 
-test('preconnection failures are reported and Start can retry', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("preconnection failures are reported and Start can retry", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
   app.sockets[0].close(1006);
   await settle();
@@ -392,27 +529,27 @@ test('preconnection failures are reported and Start can retry', async () => {
   await settle();
   const ws = app.sockets[1];
   ws.open();
-  ws.message({setupComplete: {}});
+  ws.message({ setupComplete: {} });
   await starting;
   assert.equal(app.worklets.length, 1);
 });
 
-test('saving or clearing the key replaces or closes the preconnection', async () => {
-  const app = createApp({savedKey: 'old-key'});
+test("saving or clearing the key replaces or closes the preconnection", async () => {
+  const app = createApp({ savedKey: "old-key" });
   app.window.onload();
   const old = app.sockets[0];
-  app.elements.apiKey.value = 'new-key';
+  app.elements.apiKey.value = "new-key";
   app.elements.saveKey.onclick();
   assert.equal(old.readyState, 3);
-  assert.equal(app.sockets[1].apiKey, 'new-key');
+  assert.equal(app.sockets[1].apiKey, "new-key");
   app.elements.clearKey.onclick();
   assert.equal(app.sockets[1].readyState, 3);
   await settle();
-  assert.equal(app.elements.status.textContent, 'Not started');
+  assert.equal(app.elements.status.textContent, "Not started");
 });
 
-test('stopping while preconnection setup is pending closes it and releases the microphone', async () => {
-  const app = createApp({savedKey: 'saved-key'});
+test("stopping while preconnection setup is pending closes it and releases the microphone", async () => {
+  const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
   const starting = app.elements.start.onclick();
   await settle();
@@ -423,40 +560,42 @@ test('stopping while preconnection setup is pending closes it and releases the m
   assert.equal(app.track.stopped, true);
   assert.equal(app.elements.sourceLanguageOptions.disabled, false);
   assert.equal(app.elements.targetLanguage.disabled, false);
-  assert.equal(app.elements.status.textContent, 'Stopped');
+  assert.equal(app.elements.status.textContent, "Stopped");
 });
 
-test('waits for setup, separates transcripts, and flushes before closing', async () => {
+test("waits for setup, separates transcripts, and flushes before closing", async () => {
   const app = createApp();
   const starting = app.elements.start.onclick();
   await settle();
   const ws = app.sockets[0];
   assert.ok(ws);
   ws.open();
-  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), {languageCodes: ['ja']});
-  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.translationConfig)), {targetLanguageCode: 'zh-Hant'});
-  assert.deepEqual(Array.from(ws.config.responseModalities), ['AUDIO']);
+  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.inputAudioTranscription)), { languageCodes: ["ja"] });
+  assert.deepEqual(JSON.parse(JSON.stringify(ws.config.translationConfig)), { targetLanguageCode: "zh-Hant" });
+  assert.deepEqual(Array.from(ws.config.responseModalities), ["AUDIO"]);
   assert.equal(app.worklets.length, 0);
-  ws.message({setupComplete: {}});
+  ws.message({ setupComplete: {} });
   await starting;
   assert.equal(app.worklets.length, 1);
-  assert.equal(app.workletBlobs[0].type, 'text/javascript');
+  assert.equal(app.workletBlobs[0].type, "text/javascript");
   assert.equal(await app.workletBlobs[0].text(), workletCode);
-  assert.deepEqual(app.workletModuleUrls, ['blob:test']);
-  ws.message({serverContent: {
-    inputTranscription: {text: 'こんにちは'},
-    outputTranscription: {text: '你好'},
-  }});
+  assert.deepEqual(app.workletModuleUrls, ["blob:test"]);
+  ws.message({
+    serverContent: {
+      inputTranscription: { text: "こんにちは" },
+      outputTranscription: { text: "你好" },
+    },
+  });
   const block = app.elements.result.children[0];
-  assert.equal(block.children[0].textContent, 'Original');
-  assert.equal(block.children[1].textContent, 'こんにちは');
-  assert.equal(block.children[3].textContent, '你好');
+  assert.equal(block.children[0].textContent, "Original");
+  assert.equal(block.children[1].textContent, "こんにちは");
+  assert.equal(block.children[3].textContent, "你好");
   app.elements.stop.onclick();
   assert.equal(app.track.stopped, true);
-  assert.equal(app.worklets[0].lastMessage, 'flush');
-  app.worklets[0].port.onmessage({data: {audio: new Uint8Array([0, 0]).buffer}});
-  app.worklets[0].port.onmessage({data: {done: true}});
-  assert.equal(ws.sent[0].audio.mimeType, 'audio/pcm;rate=16000');
+  assert.equal(app.worklets[0].lastMessage, "flush");
+  app.worklets[0].port.onmessage({ data: { audio: new Uint8Array([0, 0]).buffer } });
+  app.worklets[0].port.onmessage({ data: { done: true } });
+  assert.equal(ws.sent[0].audio.mimeType, "audio/pcm;rate=16000");
   assert.equal(ws.sent[1].audioStreamEnd, true);
   assert.equal(app.timers.size, 1);
   [...app.timers.values()][0]();
@@ -464,8 +603,8 @@ test('waits for setup, separates transcripts, and flushes before closing', async
   assert.equal(app.elements.start.disabled, false);
 });
 
-test('stopping while permission is pending releases the eventual stream', async () => {
-  const app = createApp({pendingMicrophone: true});
+test("stopping while permission is pending releases the eventual stream", async () => {
+  const app = createApp({ pendingMicrophone: true });
   const starting = app.elements.start.onclick();
   await settle();
   app.elements.stop.onclick();
@@ -477,13 +616,13 @@ test('stopping while permission is pending releases the eventual stream', async 
   assert.equal(app.elements.start.disabled, false);
 });
 
-test('unexpected socket closure releases the microphone and reports failure', async () => {
+test("unexpected socket closure releases the microphone and reports failure", async () => {
   const app = createApp();
   const starting = app.elements.start.onclick();
   await settle();
   const ws = app.sockets[0];
   ws.open();
-  ws.message({setupComplete: {}});
+  ws.message({ setupComplete: {} });
   await starting;
   ws.close(1006);
   await settle();
