@@ -8,21 +8,13 @@ const languageSource = fs.readFileSync(require('node:path').join(__dirname, '../
 const languageData = vm.runInNewContext(`${languageSource}\n({SOURCE_LANGUAGES, TARGET_LANGUAGES})`);
 const script = fs.readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8')
   .replace(/^import .*;\s*/gm, '');
-const worklet = script.match(/const workletCode=`([\s\S]*?)`;/)[1];
+const workletCode = fs.readFileSync(require('node:path').join(__dirname, '../src/pcm-capture.mjs'), 'utf8');
 
-function resample(rate, frequency) {
-  let Processor;
+function resample(Processor, rate, frequency) {
   const chunks = [];
-  class AudioWorkletProcessor {
-    constructor() {
-      this.port = {postMessage: message => { if (message.audio) chunks.push(message.audio); }};
-    }
-  }
-  vm.runInNewContext(worklet, {
-    AudioWorkletProcessor, sampleRate: rate,
-    registerProcessor: (name, processor) => { Processor = processor; }
-  });
+  globalThis.sampleRate = rate;
   const processor = new Processor();
+  processor.port.postMessage = message => { if (message.audio) chunks.push(message.audio); };
   for (let offset = 0; offset < rate; offset += 128) {
     const length = Math.min(128, rate - offset);
     const input = Float32Array.from({length}, (_, i) =>
@@ -38,15 +30,34 @@ function resample(rate, frequency) {
   return {length: values.length, rms};
 }
 
-test('worklet resamples to 16 kHz and filters frequencies above Nyquist', () => {
-  for (const rate of [16000, 44100, 48000]) {
-    const speech = resample(rate, 1000);
-    assert.ok(Math.abs(speech.length - 16000) < 20, `${rate}: ${speech.length} samples`);
-    assert.ok(speech.rms > 0.33 && speech.rms < 0.37, `${rate}: speech RMS ${speech.rms}`);
-    if (rate > 16000) {
-      const high = resample(rate, 12000);
-      assert.ok(high.rms < 0.02, `${rate}: alias RMS ${high.rms}`);
+test('worklet resamples to 16 kHz and filters frequencies above Nyquist', async () => {
+  const globals = ['AudioWorkletProcessor', 'registerProcessor', 'sampleRate'];
+  const descriptors = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name));
+  let Processor;
+  globalThis.AudioWorkletProcessor = class {
+    constructor() { this.port = {}; }
+  };
+  globalThis.registerProcessor = (name, processor) => {
+    assert.equal(name, 'pcm-capture');
+    Processor = processor;
+  };
+  try {
+    await import('../src/pcm-capture.mjs');
+    assert.ok(Processor);
+    for (const rate of [16000, 44100, 48000]) {
+      const speech = resample(Processor, rate, 1000);
+      assert.ok(Math.abs(speech.length - 16000) < 20, `${rate}: ${speech.length} samples`);
+      assert.ok(speech.rms > 0.33 && speech.rms < 0.37, `${rate}: speech RMS ${speech.rms}`);
+      if (rate > 16000) {
+        const high = resample(Processor, rate, 12000);
+        assert.ok(high.rms < 0.02, `${rate}: alias RMS ${high.rms}`);
+      }
     }
+  } finally {
+    globals.forEach((name, i) => {
+      if (descriptors[i]) Object.defineProperty(globalThis, name, descriptors[i]);
+      else delete globalThis[name];
+    });
   }
 });
 
@@ -153,11 +164,13 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
     connect() {}
     disconnect() { this.disconnected = true; }
   }
+  const workletBlobs = [];
+  const workletModuleUrls = [];
   class AudioContext {
     constructor() {
       this.state = 'running';
       this.sampleRate = 48000;
-      this.audioWorklet = {addModule: async () => {}};
+      this.audioWorklet = {addModule: async url => { workletModuleUrls.push(url); }};
       this.destination = {};
     }
     createMediaStreamSource() { return new Node(); }
@@ -193,8 +206,8 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
       setItem: (key, value) => storage.set(key, value),
       removeItem: key => storage.delete(key),
     },
-    GoogleGenAI, AbortController, AudioWorkletNode, Blob,
-    URL: {createObjectURL: () => 'blob:test', revokeObjectURL() {}},
+    GoogleGenAI, AbortController, AudioWorkletNode, Blob, workletCode,
+    URL: {createObjectURL: blob => { workletBlobs.push(blob); return 'blob:test'; }, revokeObjectURL() {}},
     btoa: value => Buffer.from(value, 'binary').toString('base64'),
     setTimeout: fn => { const id = ++nextTimer; timers.set(id, fn); return id; },
     clearTimeout: id => timers.delete(id),
@@ -203,7 +216,7 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
   };
   const alerts = [];
   vm.runInNewContext(script, context);
-  return {elements, sourceOptions, documentListeners, track, stream, sockets, worklets, timers, resolveMicrophone, storage, alerts, window: context.window, get microphoneRequests() { return microphoneRequests; }};
+  return {elements, sourceOptions, documentListeners, track, stream, sockets, worklets, workletBlobs, workletModuleUrls, timers, resolveMicrophone, storage, alerts, window: context.window, get microphoneRequests() { return microphoneRequests; }};
 }
 
 async function settle() {
@@ -431,6 +444,9 @@ test('waits for setup, separates transcripts, and flushes before closing', async
   ws.message({setupComplete: {}});
   await starting;
   assert.equal(app.worklets.length, 1);
+  assert.equal(app.workletBlobs[0].type, 'text/javascript');
+  assert.equal(await app.workletBlobs[0].text(), workletCode);
+  assert.deepEqual(app.workletModuleUrls, ['blob:test']);
   ws.message({serverContent: {
     inputTranscription: {text: 'こんにちは'},
     outputTranscription: {text: '你好'},
