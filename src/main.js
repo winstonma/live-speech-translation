@@ -246,8 +246,8 @@ function connect(session,apiKey){
             setStatus("The connection is ending soon. Stop and start again.");
           }
           const content=msg.serverContent;
-          if(session.ja && content?.inputTranscription?.text) session.ja.textContent+=content.inputTranscription.text;
-          if(session.zh && content?.outputTranscription?.text) session.zh.textContent+=content.outputTranscription.text;
+          if(session.originalEl && content?.inputTranscription?.text) session.originalEl.textContent+=content.inputTranscription.text;
+          if(session.translatedEl && content?.outputTranscription?.text) session.translatedEl.textContent+=content.outputTranscription.text;
         },
         onerror:event=>{
           console.error("Gemini Live API error",event);
@@ -284,14 +284,14 @@ function connect(session,apiKey){
 }
 function addResult(){
   const block=document.createElement("div"); block.className="border-b border-[#eee] py-3";
-  const jaLabel=document.createElement("div"); jaLabel.textContent="Original";
-  const ja=document.createElement("div"); ja.className="text-[15px] whitespace-pre-wrap text-[#666]";
-  const zhLabel=document.createElement("div"); zhLabel.textContent=$("targetLanguage").selectedOptions[0].textContent;
-  const zh=document.createElement("div"); zh.className="mt-1 text-xl font-bold whitespace-pre-wrap text-black";
-  block.appendChild(jaLabel); block.appendChild(ja);
-  block.appendChild(zhLabel); block.appendChild(zh);
+  const originalLabel=document.createElement("div"); originalLabel.textContent="Original";
+  const originalEl=document.createElement("div"); originalEl.className="text-[15px] whitespace-pre-wrap text-[#666]";
+  const translatedLabel=document.createElement("div"); translatedLabel.textContent=$("targetLanguage").selectedOptions[0].textContent;
+  const translatedEl=document.createElement("div"); translatedEl.className="mt-1 text-xl font-bold whitespace-pre-wrap text-black";
+  block.appendChild(originalLabel); block.appendChild(originalEl);
+  block.appendChild(translatedLabel); block.appendChild(translatedEl);
   $("result").appendChild(block);
-  return {ja,zh};
+  return {originalEl,translatedEl};
 }
 
 $("start").onclick=async()=>{
