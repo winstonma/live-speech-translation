@@ -1,13 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const vm = require('node:vm');
-
-const languageSource = fs.readFileSync(require('node:path').join(__dirname, '../src/languages.js'), 'utf8')
-  .replace(/^export /gm, '');
-const languageData = vm.runInNewContext(`${languageSource}\n({SOURCE_LANGUAGES, TARGET_LANGUAGES})`);
-const script = fs.readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8')
-  .replace(/^import .*;\s*/gm, '');
+const languageData = require('../src/languages.js');
+const {createSessionController} = require('../src/session.js');
+const {createUI} = require('../src/ui.js');
 const workletCode = fs.readFileSync(require('node:path').join(__dirname, '../src/pcm-capture.mjs'), 'utf8');
 
 function resample(Processor, rate, frequency) {
@@ -197,8 +193,6 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
       getElementById: id => elements[id], createElement: element,
       addEventListener: (type, listener) => { documentListeners[type] = listener; },
     },
-    SOURCE_LANGUAGES: languageData.SOURCE_LANGUAGES,
-    TARGET_LANGUAGES: languageData.TARGET_LANGUAGES,
     window: {AudioContext},
     navigator: {mediaDevices: {getUserMedia: () => { microphoneRequests++; return microphone; }}},
     localStorage: {
@@ -215,7 +209,9 @@ function createApp({pendingMicrophone = false, savedKey = null, savedLanguage = 
     alert: message => { alerts.push(message); },
   };
   const alerts = [];
-  vm.runInNewContext(script, context);
+  const ui = createUI(context);
+  const session = createSessionController({ui, GoogleGenAI, workletCode, env: context});
+  ui.bindSession(session);
   return {elements, sourceOptions, documentListeners, track, stream, sockets, worklets, workletBlobs, workletModuleUrls, timers, resolveMicrophone, storage, alerts, window: context.window, get microphoneRequests() { return microphoneRequests; }};
 }
 
