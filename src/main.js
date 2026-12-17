@@ -2,6 +2,10 @@ import './input.css';
 import {GoogleGenAI} from '@google/genai';
 import {SOURCE_LANGUAGES, TARGET_LANGUAGES} from './languages.js';
 
+const LIVE_MODEL="gemini-4-live-translate";
+const FLUSH_TIMEOUT_MS=7000;
+const FINAL_RESULT_TIMEOUT_MS=5000;
+
 const $=id=>document.getElementById(id);
 const debugLines=[];
 function log(t){
@@ -225,7 +229,7 @@ function connect(session,apiKey){
       reject(new Error("Timed out waiting for Gemini setup."));
     },15000);
     client.live.connect({
-      model:"gemini-4-live-translate",
+      model:LIVE_MODEL,
       config:{
         abortSignal:abortController.signal,
         responseModalities:["AUDIO"],
@@ -338,7 +342,7 @@ $("start").onclick=async()=>{
         if(session.liveConnected && session.live){
           session.live.sendRealtimeInput({audioStreamEnd:true});
           clearTimeout(session.timer);
-          session.timer=setTimeout(()=>{ if(isActive(session)){ cleanup(session); setStatus("Stopped"); } },5000);
+          session.timer=setTimeout(()=>{ if(isActive(session)){ cleanup(session); setStatus("Stopped"); } },FINAL_RESULT_TIMEOUT_MS);
         }else{ cleanup(session); setStatus("Stopped"); }
       }
     };
@@ -361,7 +365,7 @@ $("stop").onclick=()=>{
   if(session.processor && session.liveConnected && session.live){
     setStatus("Receiving the final translation...");
     session.processor.port.postMessage("flush");
-    session.timer=setTimeout(()=>{ if(isActive(session)){ cleanup(session); setStatus("Stopped"); } },7000);
+    session.timer=setTimeout(()=>{ if(isActive(session)){ cleanup(session); setStatus("Stopped"); } },FLUSH_TIMEOUT_MS);
   }else{
     cleanup(session);
     setStatus("Stopped");
