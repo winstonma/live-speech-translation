@@ -32,6 +32,10 @@ pnpm preview
 
 工作流程會在推送和 Pull Request 時檢查格式及程式碼、執行測試及建置，只有預設分支會部署。Dependabot 每週檢查 pnpm 套件與 GitHub Actions 更新。部署完成後可在 Pages 設定或工作流程的部署環境中查看網站網址。
 
-## 圖示授權
+## 授權
+
+本專案程式碼採用 [MIT 授權](LICENSE)。
+
+### 圖示授權
 
 設定圖示使用 [Font Awesome Free](https://fontawesome.com/) by Fonticons, Inc.，採用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權。
