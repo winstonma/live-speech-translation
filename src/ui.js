@@ -1,4 +1,5 @@
 import { SOURCE_LANGUAGES, TARGET_LANGUAGES } from "./languages.js";
+import { normalizeProxyUrl } from "./proxy.js";
 
 const LEGACY_SOURCE_LANGUAGE_CODES = {
   "ja-JP": "ja",
@@ -25,6 +26,11 @@ export function createUI(env = globalThis) {
   function setStatus(t) {
     $("status").textContent = t;
     log("[status] " + t);
+  }
+  function currentProxyUrl() {
+    const saved = localStorage.getItem("proxy_url");
+    if (saved === null) return "";
+    return normalizeProxyUrl(saved);
   }
   for (const language of SOURCE_LANGUAGES) {
     const label = document.createElement("label");
@@ -94,10 +100,12 @@ export function createUI(env = globalThis) {
       if (target !== null && [...$("targetLanguage").options].some((option) => option.value === target))
         $("targetLanguage").value = target;
       updateLanguageControls(false);
+      const proxy = localStorage.getItem("proxy_url");
+      if (proxy) $("proxyUrl").value = proxy;
       const key = localStorage.getItem("gemini_api_key");
       if (key) {
         $("apiKey").value = key;
-        session.prepareConnection(key);
+        session.prepareConnection(key, currentProxyUrl());
       }
     };
     $("openSettings").onclick = () => {
@@ -110,11 +118,18 @@ export function createUI(env = globalThis) {
       $("mainPage").hidden = false;
       $("openSettings").hidden = false;
     };
+    function refreshPreconnection(force = false) {
+      const proxyUrl = currentProxyUrl();
+      if (proxyUrl === null) return;
+      const key = $("apiKey").value.trim();
+      if (!session.isActive() && key && (force || !session.isPreparedFor(key, proxyUrl)))
+        session.prepareConnection(key, proxyUrl);
+    }
     $("saveKey").onclick = () => {
       const key = $("apiKey").value.trim();
       if (!key) return env.alert("Please enter an API key.");
       localStorage.setItem("gemini_api_key", key);
-      if (!session.isActive() && !session.isPreparedForKey(key)) session.prepareConnection(key);
+      refreshPreconnection();
       env.alert("Saved.");
     };
     $("clearKey").onclick = () => {
@@ -122,11 +137,29 @@ export function createUI(env = globalThis) {
       $("apiKey").value = "";
       session.clearPrepared();
     };
+    $("saveProxy").onclick = () => {
+      const proxy = normalizeProxyUrl($("proxyUrl").value);
+      if (proxy === null) return env.alert("Please enter a valid proxy URL (ws://, wss://, http://, or https://).");
+      if (proxy) {
+        localStorage.setItem("proxy_url", proxy);
+        $("proxyUrl").value = proxy;
+      } else {
+        localStorage.removeItem("proxy_url");
+        $("proxyUrl").value = "";
+      }
+      refreshPreconnection();
+      env.alert(proxy ? "Proxy saved." : "Proxy cleared.");
+    };
+    $("clearProxy").onclick = () => {
+      localStorage.removeItem("proxy_url");
+      $("proxyUrl").value = "";
+      refreshPreconnection();
+    };
     function languagesChanged() {
       localStorage.setItem("source_languages", selectedSourceLanguages().join(","));
       localStorage.setItem("target_language", $("targetLanguage").value);
       updateLanguageControls(false);
-      if (!session.isActive() && $("apiKey").value.trim()) session.prepareConnection($("apiKey").value.trim());
+      refreshPreconnection(true);
     }
     sourceOptions.forEach((option) => {
       option.onchange = languagesChanged;
@@ -152,8 +185,11 @@ export function createUI(env = globalThis) {
     selectedSourceLanguages,
     addResult,
     apiKey: () => $("apiKey").value.trim(),
+    proxyUrl: () => currentProxyUrl(),
     targetLanguage: () => $("targetLanguage").value,
     alertMissingKey: () => env.alert("Please enter an API key in Settings first."),
+    alertInvalidProxy: () =>
+      env.alert("Please enter a valid proxy URL in Settings (ws://, wss://, http://, or https://)."),
     clearDebug: () => {
       debugLines.length = 0;
       $("debug").textContent = "";

@@ -48,6 +48,12 @@
 <input id="apiKey" type="password" placeholder="Paste your Gemini API key" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
 <div class="mt-2 flex gap-2"><button id="saveKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save key</button><button id="clearKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear key</button></div>
 <p class="my-4">This app sends the key directly to Gemini from your browser. If saved, it stays in this browser. Never share your key or save it on a shared device.</p>
+<h4 class="mt-6 font-semibold">Proxy (optional)</h4>
+<p class="my-2 text-sm">Route the Gemini Live WebSocket connection through a proxy. Enter a <code>ws://</code> or <code>wss://</code> URL; an <code>http://</code> or <code>https://</code> URL is converted automatically. Leave empty to connect directly. Changes take effect after you select Save proxy.</p>
+<label for="proxyUrl">Proxy URL</label>
+<input id="proxyUrl" type="url" placeholder="wss://proxy.example.com" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
+<div class="mt-2 flex gap-2"><button id="saveProxy" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save proxy</button><button id="clearProxy" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear proxy</button></div>
+<p class="my-4">The proxy can see your API key, audio and transcripts. Only use a proxy you trust. Unencrypted <code>ws://</code> and <code>http://</code> proxies send this data without transport encryption; use them only on trusted local networks.</p>
 <button id="closeSettings" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
 </section>
 <script type="module" src="/src/main.js"></script>

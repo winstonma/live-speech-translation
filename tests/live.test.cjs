@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const languageData = require("../src/languages.js");
+const { normalizeProxyUrl } = require("../src/proxy.js");
 const { createSessionController } = require("../src/session.js");
 const { createUI } = require("../src/ui.js");
 const workletCode = fs.readFileSync(require("node:path").join(__dirname, "../src/pcm-capture.mjs"), "utf8");
@@ -91,11 +92,33 @@ test("worklet resamples to 16 kHz and filters frequencies above Nyquist", async 
   }
 });
 
+test("normalizes valid proxy URLs and rejects invalid ones", () => {
+  const cases = [
+    ["", ""],
+    ["   ", ""],
+    ["proxy.example.com", "wss://proxy.example.com"],
+    ["localhost:8080", "wss://localhost:8080"],
+    ["https://proxy.example.com/v1/", "wss://proxy.example.com/v1"],
+    ["http://localhost:8080/", "ws://localhost:8080"],
+    ["wss://proxy.example.com/path/?", null],
+    ["wss://proxy.example.com/#", null],
+    ["wss://proxy.example.com/?foo=bar", null],
+    ["wss://user:pass@proxy.example.com", null],
+    ["wss://user@proxy.example.com", null],
+    ["ftp://proxy.example.com", null],
+    ["not a url", null],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(normalizeProxyUrl(input), expected, JSON.stringify(input));
+  }
+});
+
 function createApp({
   googleGenAI = null,
   pendingMicrophone = false,
   ignoreConnectionAbort = false,
   savedKey = null,
+  savedProxy = null,
   savedLanguage = null,
   savedLanguages = null,
   savedTarget = null,
@@ -126,6 +149,9 @@ function createApp({
     "apiKey",
     "saveKey",
     "clearKey",
+    "proxyUrl",
+    "saveProxy",
+    "clearProxy",
     "sourceLanguages",
     "sourceLanguageOptions",
     "sourceLanguageLabel",
@@ -320,6 +346,7 @@ function createApp({
   const worklets = [];
   const storage = new Map();
   if (savedKey !== null) storage.set("gemini_api_key", savedKey);
+  if (savedProxy !== null) storage.set("proxy_url", savedProxy);
   if (savedLanguage !== null) storage.set("source_language", savedLanguage);
   if (savedLanguages !== null) storage.set("source_languages", savedLanguages);
   if (savedTarget !== null) storage.set("target_language", savedTarget);
@@ -465,6 +492,106 @@ test("settings navigation preserves key storage and restores the saved key", () 
   app.elements.start.onclick();
   assert.match(app.alerts.at(-1), /Settings/);
   assert.equal(app.sockets[0].readyState, 3);
+});
+
+test("saving a proxy persists it, replaces the preconnection, and routes through the proxy", async () => {
+  const app = createApp({ savedKey: "saved-key" });
+  app.window.onload();
+  const old = app.sockets[0];
+  app.elements.proxyUrl.value = "https://proxy.example.com/";
+  app.elements.saveProxy.onclick();
+  assert.equal(app.storage.get("proxy_url"), "wss://proxy.example.com");
+  assert.equal(app.elements.proxyUrl.value, "wss://proxy.example.com");
+  assert.equal(app.alerts.at(-1), "Proxy saved.");
+  assert.equal(old.readyState, 3);
+  const ws = app.sockets[1];
+  assert.equal(ws.websocketBaseUrl, "wss://proxy.example.com");
+  ws.open();
+  ws.message({ setupComplete: {} });
+  await app.waitForStatus(/Connected and ready/);
+
+  const restored = createApp({
+    savedKey: "saved-key",
+    savedProxy: app.storage.get("proxy_url"),
+  });
+  restored.window.onload();
+  assert.equal(restored.elements.proxyUrl.value, "wss://proxy.example.com");
+  assert.equal(restored.sockets[0].websocketBaseUrl, "wss://proxy.example.com");
+
+  restored.elements.proxyUrl.value = "bad proxy url";
+  restored.elements.saveProxy.onclick();
+  assert.match(restored.alerts.at(-1), /valid proxy URL/);
+  assert.equal(restored.storage.get("proxy_url"), "wss://proxy.example.com");
+
+  restored.elements.clearProxy.onclick();
+  assert.equal(restored.storage.has("proxy_url"), false);
+  assert.equal(restored.elements.proxyUrl.value, "");
+  assert.equal(restored.sockets[1].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+});
+
+test("proxy hostnames without a scheme default to wss", () => {
+  const app = createApp({ savedKey: "saved-key" });
+  app.window.onload();
+  app.elements.proxyUrl.value = "proxy.example.com";
+  app.elements.saveProxy.onclick();
+  assert.equal(app.storage.get("proxy_url"), "wss://proxy.example.com");
+  assert.equal(app.sockets[1].websocketBaseUrl, "wss://proxy.example.com");
+});
+
+test("invalid saved proxy does not fall back to a direct connection", async () => {
+  const app = createApp({ savedKey: "saved-key", savedProxy: "ftp://proxy.example.com" });
+  app.window.onload();
+  assert.equal(app.sockets.length, 0);
+  assert.match(app.elements.status.textContent, /Invalid proxy URL/);
+  await app.elements.start.onclick();
+  assert.equal(app.sockets.length, 0);
+  assert.equal(app.track.stopped, false);
+  assert.match(app.alerts.at(-1), /valid proxy URL/);
+});
+
+test("unsaved proxy input is ignored until saved", () => {
+  const app = createApp({ savedKey: "saved-key" });
+  app.window.onload();
+  const old = app.sockets[0];
+  app.elements.proxyUrl.value = "https://proxy.example.com/";
+  app.elements.targetLanguage.value = "en";
+  app.elements.targetLanguage.onchange();
+  assert.equal(app.storage.has("proxy_url"), false);
+  assert.equal(old.readyState, 3);
+  assert.equal(app.sockets[1].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+  app.elements.saveProxy.onclick();
+  assert.equal(app.storage.get("proxy_url"), "wss://proxy.example.com");
+  assert.equal(app.sockets[2].websocketBaseUrl, "wss://proxy.example.com");
+});
+
+test("saving an invalid proxy keeps the existing preconnection", () => {
+  const app = createApp({ savedKey: "saved-key" });
+  app.window.onload();
+  const ws = app.sockets[0];
+  app.elements.proxyUrl.value = "wss://user:pass@proxy.example.com";
+  app.elements.saveProxy.onclick();
+  assert.equal(app.storage.has("proxy_url"), false);
+  assert.equal(app.sockets.length, 1);
+  assert.equal(ws.readyState, 0);
+  assert.match(app.alerts.at(-1), /valid proxy URL/);
+});
+
+test("automatic reconnection keeps using the proxy", async () => {
+  const app = createApp({ savedKey: "saved-key", savedProxy: "wss://proxy.example.com" });
+  app.window.onload();
+  const starting = app.elements.start.onclick();
+  const first = app.sockets[0];
+  assert.equal(first.websocketBaseUrl, "wss://proxy.example.com");
+  first.open();
+  first.message({ setupComplete: {} });
+  await starting;
+  first.message({ goAway: {} });
+  first.close(1000);
+  const second = await app.waitForSocket(1);
+  assert.equal(second.websocketBaseUrl, "wss://proxy.example.com");
+  await second.open();
+  second.message({ setupComplete: {} });
+  await app.waitForStatus(/Transcribing.*lost/);
 });
 
 test("preconnects on load without microphone access and reuses the selected languages", async () => {

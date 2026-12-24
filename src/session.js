@@ -1,3 +1,5 @@
+import { normalizeProxyUrl } from "./proxy.js";
+
 const LIVE_MODEL = "gemini-4-live-translate";
 const FLUSH_TIMEOUT_MS = 7000;
 const FINAL_RESULT_TIMEOUT_MS = 5000;
@@ -70,16 +72,23 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     cleanup(session);
     ui.setStatus("Failed: " + message);
   }
-  function prepareConnection(key) {
+  function prepareConnection(key, proxyUrl = ui.proxyUrl()) {
+    const normalizedProxyUrl = proxyUrl === null ? null : normalizeProxyUrl(proxyUrl);
+    if (normalizedProxyUrl === null) {
+      if (prepared) cleanup(prepared);
+      ui.setStatus("Failed: Invalid proxy URL.");
+      return null;
+    }
     if (prepared) cleanup(prepared);
     const session = {
       key,
+      proxyUrl: normalizedProxyUrl,
       languages: ui.selectedSourceLanguages(),
       targetLanguage: ui.targetLanguage(),
       stopping: false,
     };
     prepared = session;
-    ui.setStatus("Preconnecting to Gemini...");
+    ui.setStatus(session.proxyUrl ? "Preconnecting to Gemini through the proxy..." : "Preconnecting to Gemini...");
     session.connection = connect(session, key)
       .then(() => {
         if (prepared !== session) return;
@@ -103,8 +112,9 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } });
     const liveApiClient = client.live.apiClient;
     const getWebsocketBaseUrl = liveApiClient.getWebsocketBaseUrl.bind(liveApiClient);
+    const websocketBaseUrl = session.proxyUrl || getWebsocketBaseUrl();
     // The SDK serializes the host with a trailing slash, then appends another before /ws.
-    liveApiClient.getWebsocketBaseUrl = () => getWebsocketBaseUrl().replace(/\/+$/, "");
+    liveApiClient.getWebsocketBaseUrl = () => websocketBaseUrl.replace(/\/+$/, "");
     const abortController = new AbortController();
     session.abortController = abortController;
     const attempt = {};
@@ -255,15 +265,19 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     if (active) return;
     const apiKey = ui.apiKey();
     if (!apiKey) return ui.alertMissingKey();
+    const proxyUrl = ui.proxyUrl();
+    if (proxyUrl === null) return ui.alertInvalidProxy();
     ui.clearDebug();
     if (
       prepared &&
       (prepared.key !== apiKey ||
+        prepared.proxyUrl !== proxyUrl ||
         prepared.languages.join(",") !== ui.selectedSourceLanguages().join(",") ||
         prepared.targetLanguage !== ui.targetLanguage())
     )
       cleanup(prepared);
-    const session = prepared || prepareConnection(apiKey);
+    const session = prepared || prepareConnection(apiKey, proxyUrl);
+    if (!session) return;
     prepared = null;
     active = session;
     if (session.idleTimer) {
@@ -344,7 +358,16 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     stop,
     prepareConnection,
     isActive: () => active !== null,
-    isPreparedForKey: (key) => prepared !== null && prepared.key === key,
+    isPreparedFor: (key, proxyUrl) => {
+      if (proxyUrl === null) return false;
+      const normalizedProxyUrl = normalizeProxyUrl(proxyUrl);
+      return (
+        prepared !== null &&
+        normalizedProxyUrl !== null &&
+        prepared.key === key &&
+        prepared.proxyUrl === normalizedProxyUrl
+      );
+    },
     clearPrepared: () => {
       if (prepared) {
         cleanup(prepared);

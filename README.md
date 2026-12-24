@@ -24,6 +24,8 @@ pnpm preview
 
 The built site is in `dist/`. Enter a Gemini API key in Settings, then select languages and start transcription. Create or view a key in [Google AI Studio](https://aistudio.google.com/apikey). Saved keys remain in the browser's localStorage; do not use a shared device or commit your key to Git. This client-side app connects directly to Gemini using the key and does not hide it. Gemini API usage may incur charges.
 
+To route the Gemini Live WebSocket connection through a proxy, enter a `ws://` or `wss://` URL in Settings under **Proxy (optional)** and select **Save proxy**. Hostnames without a scheme default to `wss://`, and `http://` or `https://` URLs are converted to WebSocket URLs automatically. Changes take effect after selecting **Save proxy**. The proxy setting is saved in localStorage and can be cleared to connect directly again. The proxy can see your API key, audio and transcripts. Only use a proxy you trust. Unencrypted `ws://` and `http://` proxies send this data without transport encryption; use them only on trusted local networks.
+
 When Gemini signals that an active connection is ending, the app reconnects automatically and continues the same transcript. Audio during the interruption is lost; select Stop to cancel reconnection.
 
 ## GitHub Pages
