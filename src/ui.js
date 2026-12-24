@@ -12,10 +12,21 @@ const LEGACY_SOURCE_LANGUAGE_CODES = {
   "it-IT": "it",
 };
 
+const AUTOSCROLL_THRESHOLD_PX = 120;
+
 export function createUI(env = globalThis) {
   const { document, window, localStorage } = env;
   const $ = (id) => document.getElementById(id);
   const debugLines = [];
+  function isNearPageBottom() {
+    const root = document.scrollingElement || document.documentElement;
+    if (!root || typeof window.innerHeight !== "number" || typeof window.scrollTo !== "function") return false;
+    return root.scrollHeight - root.scrollTop - window.innerHeight <= AUTOSCROLL_THRESHOLD_PX;
+  }
+  function scrollToPageBottom() {
+    const root = document.scrollingElement || document.documentElement;
+    if (root) window.scrollTo(window.scrollX || 0, root.scrollHeight);
+  }
   function log(t) {
     debugLines.push(String(t));
     if (debugLines.length > 200) debugLines.shift();
@@ -87,7 +98,9 @@ export function createUI(env = globalThis) {
     block.appendChild(originalEl);
     block.appendChild(translatedLabel);
     block.appendChild(translatedEl);
+    const follow = isNearPageBottom();
     $("result").appendChild(block);
+    if (follow) scrollToPageBottom();
     return { originalEl, translatedEl };
   }
   function bindSession(session) {
@@ -204,10 +217,19 @@ export function createUI(env = globalThis) {
       updateLanguageControls(active);
     },
     appendTranscriptions: (result, content) => {
-      if (result?.originalEl && content?.inputTranscription?.text)
-        result.originalEl.textContent += content.inputTranscription.text;
-      if (result?.translatedEl && content?.outputTranscription?.text)
-        result.translatedEl.textContent += content.outputTranscription.text;
+      const input = content?.inputTranscription?.text;
+      const output = content?.outputTranscription?.text;
+      const follow = isNearPageBottom();
+      let updated = false;
+      if (result?.originalEl && input) {
+        result.originalEl.textContent += input;
+        updated = true;
+      }
+      if (result?.translatedEl && output) {
+        result.translatedEl.textContent += output;
+        updated = true;
+      }
+      if (updated && follow) scrollToPageBottom();
     },
   };
 }

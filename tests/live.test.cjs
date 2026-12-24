@@ -351,15 +351,28 @@ function createApp({
   if (savedTarget !== null) storage.set("target_language", savedTarget);
   let microphoneRequests = 0;
   const documentListeners = {};
+  const scrollToCalls = [];
+  const scrollingElement = { scrollHeight: 1000, scrollTop: 0 };
   const context = {
     document: {
       getElementById: (id) => elements[id],
       createElement: element,
+      scrollingElement,
       addEventListener: (type, listener) => {
         documentListeners[type] = listener;
       },
     },
-    window: { AudioContext },
+    window: {
+      AudioContext,
+      innerHeight: 800,
+      scrollTo: (x, y) => {
+        scrollToCalls.push([x, y]);
+        scrollingElement.scrollTop = Math.max(
+          0,
+          Math.min(y, Math.max(0, scrollingElement.scrollHeight - context.window.innerHeight)),
+        );
+      },
+    },
     navigator: {
       mediaDevices: {
         getUserMedia: () => {
@@ -405,6 +418,7 @@ function createApp({
   const session = createSessionController({ ui, GoogleGenAI: googleGenAI || GoogleGenAI, workletCode, env: context });
   ui.bindSession(session);
   return {
+    ui,
     elements,
     sourceOptions,
     documentListeners,
@@ -423,6 +437,8 @@ function createApp({
     storage,
     alerts,
     window: context.window,
+    scrollToCalls,
+    scrollingElement,
     get microphoneRequests() {
       return microphoneRequests;
     },
@@ -436,6 +452,73 @@ test("source language menu closes only when clicking outside", () => {
   assert.equal(app.elements.sourceLanguages.open, true);
   app.documentListeners.click({ target: app.elements.targetLanguage });
   assert.equal(app.elements.sourceLanguages.open, false);
+});
+
+test("transcription follows new output at the bottom and stops when scrolled up", async () => {
+  const app = createApp();
+  app.scrollingElement.scrollHeight = 1500;
+  app.scrollingElement.scrollTop = 700;
+  const starting = app.elements.toggleTranscription.onclick();
+  const ws = app.sockets[0];
+  ws.open();
+  ws.message({ setupComplete: {} });
+  await starting;
+  assert.deepEqual(app.scrollToCalls.at(-1), [0, 1500]);
+  app.scrollToCalls.length = 0;
+
+  app.scrollingElement.scrollHeight = 1600;
+  ws.message({ serverContent: { inputTranscription: { text: "hello" } } });
+  assert.deepEqual(app.scrollToCalls, [[0, 1600]]);
+  assert.equal(app.scrollingElement.scrollTop, 800);
+  app.scrollToCalls.length = 0;
+
+  app.scrollingElement.scrollHeight = 2000;
+  app.scrollingElement.scrollTop = 0;
+  ws.message({ serverContent: { inputTranscription: { text: " world" } } });
+  assert.deepEqual(app.scrollToCalls, []);
+  assert.equal(app.elements.result.children[0].children[1].textContent, "hello world");
+
+  app.scrollingElement.scrollHeight = 2100;
+  app.scrollingElement.scrollTop = 1180;
+  ws.message({ serverContent: { outputTranscription: { text: "bonjour" } } });
+  assert.deepEqual(app.scrollToCalls, [[0, 2100]]);
+  assert.equal(app.scrollingElement.scrollTop, 1300);
+
+  // Make DOM writes grow the page so the near-bottom check must happen before the write.
+  const originalEl = app.elements.result.children[0].children[1];
+  let text = originalEl.textContent;
+  Object.defineProperty(originalEl, "textContent", {
+    get: () => text,
+    set: (value) => {
+      text = value;
+      app.scrollingElement.scrollHeight += 500;
+    },
+  });
+  app.scrollingElement.scrollTop = app.scrollingElement.scrollHeight - 800;
+  app.scrollToCalls.length = 0;
+  ws.message({ serverContent: { inputTranscription: { text: "!" } } });
+  assert.deepEqual(app.scrollToCalls, [[0, app.scrollingElement.scrollHeight]]);
+
+  app.scrollingElement.scrollHeight = 3000;
+  app.scrollingElement.scrollTop = 0;
+  app.scrollToCalls.length = 0;
+  app.ui.addResult();
+  assert.equal(app.elements.result.children.length, 2);
+  assert.deepEqual(app.scrollToCalls, []);
+
+  // Also make appending a new block grow the page to protect the ordering in the block path.
+  const result = app.elements.result;
+  const appendChild = result.appendChild;
+  result.appendChild = (child) => {
+    app.scrollingElement.scrollHeight += 500;
+    appendChild.call(result, child);
+  };
+  app.scrollingElement.scrollHeight = 3200;
+  app.scrollingElement.scrollTop = 2400;
+  app.scrollToCalls.length = 0;
+  app.ui.addResult();
+  assert.equal(app.elements.result.children.length, 3);
+  assert.deepEqual(app.scrollToCalls, [[0, 3700]]);
 });
 
 test("renders source and target languages from the language data", () => {
