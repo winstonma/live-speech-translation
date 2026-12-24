@@ -175,8 +175,7 @@ export function createUI(env = globalThis) {
       languagesChanged();
     };
     $("targetLanguage").onchange = languagesChanged;
-    $("start").onclick = session.start;
-    $("stop").onclick = session.stop;
+    $("toggleTranscription").onclick = () => (session.isActive() ? session.stop() : session.start());
   }
   return {
     bindSession,
@@ -195,7 +194,13 @@ export function createUI(env = globalThis) {
       $("debug").textContent = "";
     },
     setActive: (active) => {
-      $("start").disabled = active;
+      const toggle = $("toggleTranscription");
+      toggle.innerHTML = active
+        ? '<i class="fa-solid fa-stop h-5 w-5" aria-hidden="true"></i>'
+        : '<i class="fa-solid fa-microphone h-5 w-5" aria-hidden="true"></i>';
+      toggle.setAttribute("aria-label", active ? "Stop transcription" : "Start transcription");
+      toggle.setAttribute("data-active", String(active));
+      toggle.title = active ? "Stop transcription" : "Start transcription";
       updateLanguageControls(active);
     },
     appendTranscriptions: (result, content) => {

@@ -158,8 +158,7 @@ function createApp({
     "sourceLanguageSummary",
     "autoDetect",
     "targetLanguage",
-    "start",
-    "stop",
+    "toggleTranscription",
     "status",
     "debug",
     "result",
@@ -489,7 +488,7 @@ test("settings navigation preserves key storage and restores the saved key", () 
   app.elements.clearKey.onclick();
   assert.equal(app.storage.has("gemini_api_key"), false);
   assert.equal(app.elements.apiKey.value, "");
-  app.elements.start.onclick();
+  app.elements.toggleTranscription.onclick();
   assert.match(app.alerts.at(-1), /Settings/);
   assert.equal(app.sockets[0].readyState, 3);
 });
@@ -543,7 +542,7 @@ test("invalid saved proxy does not fall back to a direct connection", async () =
   app.window.onload();
   assert.equal(app.sockets.length, 0);
   assert.match(app.elements.status.textContent, /Invalid proxy URL/);
-  await app.elements.start.onclick();
+  await app.elements.toggleTranscription.onclick();
   assert.equal(app.sockets.length, 0);
   assert.equal(app.track.stopped, false);
   assert.match(app.alerts.at(-1), /valid proxy URL/);
@@ -579,7 +578,7 @@ test("saving an invalid proxy keeps the existing preconnection", () => {
 test("automatic reconnection keeps using the proxy", async () => {
   const app = createApp({ savedKey: "saved-key", savedProxy: "wss://proxy.example.com" });
   app.window.onload();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   assert.equal(first.websocketBaseUrl, "wss://proxy.example.com");
   first.open();
@@ -608,7 +607,7 @@ test("preconnects on load without microphone access and reuses the selected lang
   ws.message({ setupComplete: {} });
   await app.waitForStatus(/Connected and ready/);
   assert.match(app.elements.status.textContent, /Connected/);
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   await starting;
   assert.equal(app.sockets.length, 1);
   assert.equal(app.microphoneRequests, 1);
@@ -695,7 +694,7 @@ test("expired preconnection is closed and Start establishes a new one", async ()
   [...app.timers.values()][0]();
   assert.equal(old.readyState, 3);
   assert.match(app.elements.status.textContent, /reconnect/);
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const ws = app.sockets[1];
   ws.open();
   ws.message({ setupComplete: {} });
@@ -709,7 +708,7 @@ test("preconnection failures are reported and Start can retry", async () => {
   app.sockets[0].close(1006);
   await app.waitForStatus(/Failed/);
   assert.match(app.elements.status.textContent, /Failed/);
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const ws = app.sockets[1];
   ws.open();
   ws.message({ setupComplete: {} });
@@ -734,10 +733,10 @@ test("saving or clearing the key replaces or closes the preconnection", async ()
 test("stopping while preconnection setup is pending closes it and releases the microphone", async () => {
   const app = createApp({ savedKey: "saved-key" });
   app.window.onload();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   await app.workletLoaded;
   assert.equal(app.track.stopped, false);
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   await starting;
   assert.equal(app.sockets[0].readyState, 3);
   assert.equal(app.track.stopped, true);
@@ -748,7 +747,7 @@ test("stopping while preconnection setup is pending closes it and releases the m
 
 test("waits for setup, separates transcripts, and flushes before closing", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   await app.workletLoaded;
   const ws = app.sockets[0];
   assert.ok(ws);
@@ -760,6 +759,7 @@ test("waits for setup, separates transcripts, and flushes before closing", async
   ws.message({ setupComplete: {} });
   await starting;
   assert.equal(app.worklets.length, 1);
+  assert.equal(app.elements.toggleTranscription.title, "Stop transcription");
   assert.equal(app.workletBlobs[0].type, "text/javascript");
   assert.equal(await app.workletBlobs[0].text(), workletCode);
   assert.deepEqual(app.workletModuleUrls, ["blob:test"]);
@@ -773,9 +773,11 @@ test("waits for setup, separates transcripts, and flushes before closing", async
   assert.equal(block.children[0].textContent, "Original");
   assert.equal(block.children[1].textContent, "こんにちは");
   assert.equal(block.children[3].textContent, "你好");
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   assert.equal(app.track.stopped, true);
   assert.equal(app.worklets[0].lastMessage, "flush");
+  app.elements.toggleTranscription.onclick();
+  assert.equal(app.timers.size, 1);
   app.worklets[0].port.onmessage({ data: { audio: new Uint8Array([0, 0]).buffer } });
   app.worklets[0].port.onmessage({ data: { done: true } });
   assert.equal(ws.sent[0].audio.mimeType, "audio/pcm;rate=16000");
@@ -783,25 +785,25 @@ test("waits for setup, separates transcripts, and flushes before closing", async
   assert.equal(app.timers.size, 1);
   [...app.timers.values()][0]();
   assert.equal(ws.readyState, 3);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
 });
 
 test("stopping while permission is pending releases the eventual stream", async () => {
   const app = createApp({ pendingMicrophone: true });
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   await app.waitForStatus(/Requesting microphone permission/);
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   app.resolveMicrophone(app.stream);
   await starting;
   assert.equal(app.track.stopped, true);
   assert.equal(app.sockets.length, 1);
   assert.equal(app.sockets[0].readyState, 3);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
 });
 
 test("unexpected socket closure releases the microphone and reports failure", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const ws = app.sockets[0];
   ws.open();
   ws.message({ setupComplete: {} });
@@ -810,12 +812,12 @@ test("unexpected socket closure releases the microphone and reports failure", as
   await app.waitForStatus(/Connection interrupted \(1006\)/);
   assert.equal(app.track.stopped, true);
   assert.match(app.elements.status.textContent, /Connection interrupted \(1006\)/);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
 });
 
 test("goAway reconnects active capture and continues the same transcript without sending gap audio", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
@@ -856,7 +858,7 @@ test("goAway reconnects active capture and continues the same transcript without
 
 test("Stop cancels recovery even when the SDK ignores abort and closes a late connection", async () => {
   const app = createApp({ ignoreConnectionAbort: true });
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
@@ -864,9 +866,9 @@ test("Stop cancels recovery even when the SDK ignores abort and closes a late co
   first.message({ goAway: {} });
   first.close(1000);
   const second = await app.waitForSocket(1);
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   assert.equal(app.track.stopped, true);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
   assert.equal(app.elements.status.textContent, "Stopped");
   second.open();
   second.message({ setupComplete: {} });
@@ -878,13 +880,13 @@ test("Stop cancels recovery even when the SDK ignores abort and closes a late co
 
 test("Stop after goAway but before close does not reconnect", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
   await starting;
   first.message({ goAway: {} });
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   first.close(1000);
   await first.closed.promise;
   assert.equal(app.sockets.length, 1);
@@ -894,7 +896,7 @@ test("Stop after goAway but before close does not reconnect", async () => {
 
 test("Stop cancels a recovery before the replacement connection is created", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
@@ -904,7 +906,7 @@ test("Stop cancels a recovery before the replacement connection is created", asy
   first.close(1000);
   // The status resolves before onclose queues the reconnection microtask.
   await interrupted;
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   await first.closed.promise;
   assert.equal(app.sockets.length, 1);
   assert.equal(app.track.stopped, true);
@@ -913,7 +915,7 @@ test("Stop cancels a recovery before the replacement connection is created", asy
 
 test("reconnection failure releases capture and reports the error", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
@@ -924,13 +926,13 @@ test("reconnection failure releases capture and reports the error", async () => 
   second.close(1006, "offline");
   await app.waitForStatus(/Reconnection failed/);
   assert.equal(app.track.stopped, true);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
   assert.match(app.elements.status.textContent, /Reconnection failed:.*offline/);
 });
 
 test("reconnection timeout releases capture and reports the error", async () => {
   const app = createApp();
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   first.open();
   first.message({ setupComplete: {} });
@@ -942,13 +944,13 @@ test("reconnection timeout releases capture and reports the error", async () => 
   [...app.timers.values()][0]();
   await app.waitForStatus(/Reconnection failed/);
   assert.equal(app.track.stopped, true);
-  assert.equal(app.elements.start.disabled, false);
+  assert.equal(app.elements.toggleTranscription.title, "Start transcription");
   assert.match(app.elements.status.textContent, /Reconnection failed: Timed out/);
 });
 
 test("goAway while starting waits for the replacement connection", async () => {
   const app = createApp({ pendingMicrophone: true });
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   await first.open();
   first.message({ setupComplete: {} });
@@ -969,7 +971,7 @@ test("goAway while starting waits for the replacement connection", async () => {
 
 test("reconnect completing before the microphone is ready reports waiting status", async () => {
   const app = createApp({ pendingMicrophone: true });
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   await first.open();
   first.message({ setupComplete: {} });
@@ -989,7 +991,7 @@ test("reconnect completing before the microphone is ready reports waiting status
 
 test("stopping recovery unblocks a pending start even if the SDK ignores abort", async () => {
   const app = createApp({ ignoreConnectionAbort: true });
-  const starting = app.elements.start.onclick();
+  const starting = app.elements.toggleTranscription.onclick();
   await app.workletLoaded;
   const first = app.sockets[0];
   first.open();
@@ -997,7 +999,7 @@ test("stopping recovery unblocks a pending start even if the SDK ignores abort",
   first.close(1000);
   await app.waitForSocket(1);
   assert.equal(app.sockets.length, 2);
-  app.elements.stop.onclick();
+  app.elements.toggleTranscription.onclick();
   await starting;
   assert.equal(app.track.stopped, true);
   assert.equal(app.worklets.length, 0);
@@ -1041,7 +1043,7 @@ test("goAway recovery works with the browser SDK and a fake WebSocket", async ()
   globalThis.WebSocket = WebSocket;
   try {
     const app = createApp({ googleGenAI: GoogleGenAI });
-    const starting = app.elements.start.onclick();
+    const starting = app.elements.toggleTranscription.onclick();
     const first = sockets[0];
     await first.ready.promise;
     first.open();
@@ -1065,7 +1067,7 @@ test("goAway recovery works with the browser SDK and a fake WebSocket", async ()
     second.message({ goAway: { timeLeft: "1s" } });
     second.close();
     const third = await socketEvents.waitFor(2);
-    app.elements.stop.onclick();
+    app.elements.toggleTranscription.onclick();
     assert.equal(app.track.stopped, true);
     await third.ready.promise;
     third.open();
