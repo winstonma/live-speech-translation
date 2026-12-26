@@ -122,6 +122,7 @@ function createApp({
   savedLanguage = null,
   savedLanguages = null,
   savedTarget = null,
+  blockedStorage = false,
 } = {}) {
   const elements = {};
   function element(tagName = "div") {
@@ -382,7 +383,10 @@ function createApp({
       },
     },
     localStorage: {
-      getItem: (key) => storage.get(key) ?? null,
+      getItem: (key) => {
+        if (blockedStorage) throw new Error("The operation is insecure.");
+        return storage.get(key) ?? null;
+      },
       setItem: (key, value) => storage.set(key, value),
       removeItem: (key) => storage.delete(key),
     },
@@ -565,9 +569,8 @@ test("settings navigation preserves key storage and restores the saved key", () 
   assert.equal(app.elements.settingsPage.hidden, true);
   assert.equal(app.elements.mainPage.hidden, false);
   assert.equal(app.elements.openSettings.hidden, false);
-  app.elements.apiKey.value = "";
-  app.window.onload();
-  assert.equal(app.elements.apiKey.value, "saved-key");
+  const restored = createApp({ savedKey: app.storage.get("gemini_api_key") });
+  assert.equal(restored.elements.apiKey.value, "saved-key");
   app.elements.clearKey.onclick();
   assert.equal(app.storage.has("gemini_api_key"), false);
   assert.equal(app.elements.apiKey.value, "");
@@ -576,9 +579,23 @@ test("settings navigation preserves key storage and restores the saved key", () 
   assert.equal(app.sockets[0].readyState, 3);
 });
 
+test("blocked storage does not prevent startup or handler binding", () => {
+  const app = createApp({ blockedStorage: true, savedKey: "saved-key" });
+  assert.match(app.elements.debug.textContent, /Could not restore saved settings/);
+  assert.equal(app.elements.sourceLanguageLabel.textContent, "Japanese");
+  assert.equal(app.storage.get("gemini_api_key"), "saved-key");
+  assert.notEqual(app.elements.apiKey.value, "saved-key");
+  assert.equal(app.sockets.length, 0);
+  app.elements.openSettings.onclick();
+  assert.equal(app.elements.mainPage.hidden, true);
+  assert.equal(app.elements.settingsPage.hidden, false);
+  app.elements.closeSettings.onclick();
+  assert.equal(app.elements.settingsPage.hidden, true);
+  assert.equal(app.elements.mainPage.hidden, false);
+});
+
 test("saving a proxy persists it, replaces the preconnection, and routes through the proxy", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const old = app.sockets[0];
   app.elements.proxyUrl.value = "https://proxy.example.com/";
   app.elements.saveProxy.onclick();
@@ -596,7 +613,6 @@ test("saving a proxy persists it, replaces the preconnection, and routes through
     savedKey: "saved-key",
     savedProxy: app.storage.get("proxy_url"),
   });
-  restored.window.onload();
   assert.equal(restored.elements.proxyUrl.value, "wss://proxy.example.com");
   assert.equal(restored.sockets[0].websocketBaseUrl, "wss://proxy.example.com");
 
@@ -613,7 +629,6 @@ test("saving a proxy persists it, replaces the preconnection, and routes through
 
 test("proxy hostnames without a scheme default to wss", () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   app.elements.proxyUrl.value = "proxy.example.com";
   app.elements.saveProxy.onclick();
   assert.equal(app.storage.get("proxy_url"), "wss://proxy.example.com");
@@ -622,7 +637,6 @@ test("proxy hostnames without a scheme default to wss", () => {
 
 test("invalid saved proxy does not fall back to a direct connection", async () => {
   const app = createApp({ savedKey: "saved-key", savedProxy: "ftp://proxy.example.com" });
-  app.window.onload();
   assert.equal(app.sockets.length, 0);
   assert.match(app.elements.status.textContent, /Invalid proxy URL/);
   await app.elements.toggleTranscription.onclick();
@@ -633,7 +647,6 @@ test("invalid saved proxy does not fall back to a direct connection", async () =
 
 test("unsaved proxy input is ignored until saved", () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const old = app.sockets[0];
   app.elements.proxyUrl.value = "https://proxy.example.com/";
   app.elements.targetLanguage.value = "en";
@@ -648,7 +661,6 @@ test("unsaved proxy input is ignored until saved", () => {
 
 test("saving an invalid proxy keeps the existing preconnection", () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const ws = app.sockets[0];
   app.elements.proxyUrl.value = "wss://user:pass@proxy.example.com";
   app.elements.saveProxy.onclick();
@@ -660,7 +672,6 @@ test("saving an invalid proxy keeps the existing preconnection", () => {
 
 test("automatic reconnection keeps using the proxy", async () => {
   const app = createApp({ savedKey: "saved-key", savedProxy: "wss://proxy.example.com" });
-  app.window.onload();
   const starting = app.elements.toggleTranscription.onclick();
   const first = app.sockets[0];
   assert.equal(first.websocketBaseUrl, "wss://proxy.example.com");
@@ -678,7 +689,6 @@ test("automatic reconnection keeps using the proxy", async () => {
 
 test("preconnects on load without microphone access and reuses the selected languages", async () => {
   const app = createApp({ savedKey: "saved-key", savedLanguage: "en-US", savedTarget: "ko" });
-  app.window.onload();
   assert.equal(app.microphoneRequests, 0);
   assert.equal(app.sockets.length, 1);
   const ws = app.sockets[0];
@@ -702,7 +712,6 @@ test("preconnects on load without microphone access and reuses the selected lang
 
 test("language changes replace the preconnection and automatic detection sends no hint", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const old = app.sockets[0];
   app.elements.autoDetect.onclick();
   assert.equal(old.readyState, 3);
@@ -717,7 +726,6 @@ test("language changes replace the preconnection and automatic detection sends n
 
 test("multiple source languages are persisted, restored, and sent as hints", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const english = app.sourceOptions.find((option) => option.value === "en-US");
   english.checked = true;
   english.onchange();
@@ -730,7 +738,6 @@ test("multiple source languages are persisted, restored, and sent as hints", asy
   ws.message({ setupComplete: {} });
   await app.waitForStatus(/Connected and ready/);
   const restored = createApp({ savedKey: "saved-key", savedLanguages: app.storage.get("source_languages") });
-  restored.window.onload();
   assert.equal(restored.elements.sourceLanguageLabel.textContent, "English (US), Japanese");
   restored.sockets[0].open();
   assert.deepEqual(JSON.parse(JSON.stringify(restored.sockets[0].config.inputAudioTranscription)), {
@@ -742,7 +749,6 @@ test("restores legacy source language codes", () => {
   const app = createApp({
     savedLanguages: "ja-JP,en-US,zh-TW,zh-CN,ko-KR,fr-FR,de-DE,es-ES,pt-BR,it-IT",
   });
-  app.window.onload();
   const selected = app.sourceOptions
     .filter((option) => option.checked)
     .map((option) => option.value)
@@ -752,7 +758,6 @@ test("restores legacy source language codes", () => {
 
 test("target changes update persisted settings and replace the connection", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   app.elements.targetLanguage.value = "en";
   app.elements.targetLanguage.onchange();
   assert.equal(app.sockets[0].readyState, 3);
@@ -768,7 +773,6 @@ test("target changes update persisted settings and replace the connection", asyn
 
 test("expired preconnection is closed and Start establishes a new one", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const old = app.sockets[0];
   old.open();
   old.message({ setupComplete: {} });
@@ -787,7 +791,6 @@ test("expired preconnection is closed and Start establishes a new one", async ()
 
 test("preconnection failures are reported and Start can retry", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   app.sockets[0].close(1006);
   await app.waitForStatus(/Failed/);
   assert.match(app.elements.status.textContent, /Failed/);
@@ -801,7 +804,6 @@ test("preconnection failures are reported and Start can retry", async () => {
 
 test("saving or clearing the key replaces or closes the preconnection", async () => {
   const app = createApp({ savedKey: "old-key" });
-  app.window.onload();
   const old = app.sockets[0];
   app.elements.apiKey.value = "new-key";
   app.elements.saveKey.onclick();
@@ -815,7 +817,6 @@ test("saving or clearing the key replaces or closes the preconnection", async ()
 
 test("stopping while preconnection setup is pending closes it and releases the microphone", async () => {
   const app = createApp({ savedKey: "saved-key" });
-  app.window.onload();
   const starting = app.elements.toggleTranscription.onclick();
   await app.workletLoaded;
   assert.equal(app.track.stopped, false);

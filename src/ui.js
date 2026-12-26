@@ -103,24 +103,21 @@ export function createUI(env = globalThis) {
     if (follow) scrollToPageBottom();
     return { originalEl, translatedEl };
   }
+  function restorePreferences() {
+    const languages = localStorage.getItem("source_languages");
+    const legacyLanguage = localStorage.getItem("source_language");
+    if (languages !== null) setSourceLanguages(languages ? languages.split(",") : []);
+    else if (legacyLanguage !== null) setSourceLanguages(legacyLanguage ? [legacyLanguage] : []);
+    const target = localStorage.getItem("target_language");
+    if (target !== null && [...$("targetLanguage").options].some((option) => option.value === target))
+      $("targetLanguage").value = target;
+    const proxy = localStorage.getItem("proxy_url");
+    if (proxy) $("proxyUrl").value = proxy;
+    const key = localStorage.getItem("gemini_api_key");
+    if (key) $("apiKey").value = key;
+    return { key, proxyUrl: key ? currentProxyUrl() : "" };
+  }
   function bindSession(session) {
-    window.onload = () => {
-      const languages = localStorage.getItem("source_languages");
-      const legacyLanguage = localStorage.getItem("source_language");
-      if (languages !== null) setSourceLanguages(languages ? languages.split(",") : []);
-      else if (legacyLanguage !== null) setSourceLanguages(legacyLanguage ? [legacyLanguage] : []);
-      const target = localStorage.getItem("target_language");
-      if (target !== null && [...$("targetLanguage").options].some((option) => option.value === target))
-        $("targetLanguage").value = target;
-      updateLanguageControls(false);
-      const proxy = localStorage.getItem("proxy_url");
-      if (proxy) $("proxyUrl").value = proxy;
-      const key = localStorage.getItem("gemini_api_key");
-      if (key) {
-        $("apiKey").value = key;
-        session.prepareConnection(key, currentProxyUrl());
-      }
-    };
     $("openSettings").onclick = () => {
       $("mainPage").hidden = true;
       $("openSettings").hidden = true;
@@ -189,6 +186,18 @@ export function createUI(env = globalThis) {
     };
     $("targetLanguage").onchange = languagesChanged;
     $("toggleTranscription").onclick = () => (session.isActive() ? session.stop() : session.start());
+    // main.js is a deferred module script, so the DOM is fully parsed here; restore
+    // saved preferences immediately instead of waiting for window.onload. This runs
+    // last so a storage failure cannot leave the handlers above unbound.
+    let restored = null;
+    try {
+      restored = restorePreferences();
+    } catch (err) {
+      log("Could not restore saved settings: " + err.message);
+    } finally {
+      updateLanguageControls(false);
+    }
+    if (restored?.key) session.prepareConnection(restored.key, restored.proxyUrl);
   }
   return {
     bindSession,
