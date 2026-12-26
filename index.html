@@ -11,10 +11,16 @@
 <button id="openSettings" type="button" aria-label="Settings" title="Settings" class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] bg-[#f1f1f1] text-[#111]"><i class="fa-solid fa-gear h-5 w-5" aria-hidden="true"></i></button>
 </header>
 <main id="mainPage">
-<p class="my-4">The original and translated text are separate live streams and are not aligned sentence by sentence.</p>
-<p class="my-4">A saved key preconnects to Gemini. The connection closes after 90 seconds of inactivity and reconnects when you start. The microphone is enabled only after you start transcription.</p>
+<p class="my-2 text-sm text-[#666]">Original and translation stream separately. The microphone is enabled only when you start.</p>
 <div id="status" class="mt-2.5 text-[13px] whitespace-pre-wrap text-[#666]">Not started</div>
-<div id="debug" class="mt-2.5 max-h-[220px] overflow-auto rounded-lg bg-[#f8f8f8] p-2.5 text-xs whitespace-pre-wrap"></div>
+<div id="mainNotice" hidden role="status" aria-live="polite" class="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-[#f5c2c7] bg-[#fff5f5] p-2.5 text-sm text-[#842029]">
+  <span id="mainNoticeText"></span>
+  <button id="mainNoticeSettings" type="button" class="shrink-0 cursor-pointer rounded-md bg-[#842029] px-2.5 py-1 text-xs font-medium text-white">Open Settings</button>
+</div>
+<details id="debugDetails" class="mt-2.5 text-xs text-[#666]">
+  <summary class="cursor-pointer select-none">Debug log</summary>
+  <div id="debug" class="mt-1.5 max-h-[220px] overflow-auto rounded-lg bg-[#f8f8f8] p-2.5 text-xs whitespace-pre-wrap text-[#111]"></div>
+</details>
 <div id="result"></div>
 <div class="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[720px] items-end gap-2.5 rounded-t-[10px] bg-[#202124] p-2.5">
 <div class="min-w-0 flex-1">
@@ -22,6 +28,7 @@
 <details id="sourceLanguages" class="relative min-w-0 flex-1 text-[#a8c7fa]">
 <summary id="sourceLanguageSummary" aria-label="Source languages: Japanese" class="flex list-none cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#5f6368] p-3 text-base after:shrink-0 after:content-['▾'] aria-disabled:cursor-default aria-disabled:opacity-50 [&::-webkit-details-marker]:hidden"><span id="sourceLanguageLabel" class="truncate"></span></summary>
 <fieldset id="sourceLanguageOptions" aria-label="Source languages (select multiple)" class="absolute inset-x-0 bottom-full z-10 mb-1 max-h-[min(300px,50vh)] overflow-auto rounded-[10px] border border-[#5f6368] bg-[#202124] p-2 [&_label]:flex [&_label]:cursor-pointer [&_label]:items-center [&_label]:gap-2 [&_label]:p-1.5">
+  <input id="sourceLanguageSearch" type="search" placeholder="Filter languages..." aria-label="Filter source languages" class="mb-1 w-full rounded-md border border-[#5f6368] bg-[#303134] px-2.5 py-1.5 text-sm text-white placeholder-[#9aa0a6]">
   <button id="autoDetect" type="button" class="w-full cursor-pointer p-2 text-left text-sm text-[#a8c7fa] disabled:cursor-default disabled:text-[#5f6368]">Auto-detect (clear selection)</button>
 </fieldset>
 </details>
@@ -32,7 +39,6 @@
 <select id="targetLanguage" aria-label="Translation language" class="w-full min-w-0 rounded-[10px] border border-[#5f6368] bg-[#202124] p-3 text-base text-[#a8c7fa]"></select>
 </div>
 </div>
-<p class="my-4">Select multiple source languages, or leave none selected to auto-detect. Language selections are recognition hints and cannot completely exclude other languages. Speech in the target language may not produce a translation.</p>
 </main>
 <section id="settingsPage" hidden>
 <h3 class="my-4 text-lg font-bold">Settings</h3>
@@ -46,12 +52,15 @@
 <label for="apiKey">Gemini API Key</label>
 <input id="apiKey" type="password" placeholder="Paste your Gemini API key" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
 <div class="mt-2 flex gap-2"><button id="saveKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save key</button><button id="clearKey" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear key</button></div>
-<p class="my-4">This app sends the key directly to Gemini from your browser. If saved, it stays in this browser. Never share your key or save it on a shared device.</p>
+<div id="keyMessage" hidden role="status" aria-live="polite" class="mt-2 text-sm"></div>
+<p class="my-4">This app sends the key directly to Gemini from your browser. If saved, it stays in this browser and preconnects to Gemini on load (closing after 90 seconds of inactivity). Never share your key or save it on a shared device.</p>
+<p class="my-2 text-sm text-[#666]">Language selections are recognition hints and cannot completely exclude other languages. Speech in the target language may not produce a translation.</p>
 <h4 class="mt-6 font-semibold">Proxy (optional)</h4>
 <p class="my-2 text-sm">Route the Gemini Live WebSocket connection through a proxy. Enter a <code>ws://</code> or <code>wss://</code> URL; an <code>http://</code> or <code>https://</code> URL is converted automatically. Leave empty to connect directly. Changes take effect after you select Save proxy.</p>
 <label for="proxyUrl">Proxy URL</label>
 <input id="proxyUrl" type="url" placeholder="wss://proxy.example.com" class="w-full rounded-[10px] border border-[#ddd] p-3 text-base">
 <div class="mt-2 flex gap-2"><button id="saveProxy" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#111] p-3 text-base text-white">Save proxy</button><button id="clearProxy" type="button" class="w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Clear proxy</button></div>
+<div id="proxyMessage" hidden role="status" aria-live="polite" class="mt-2 text-sm"></div>
 <p class="my-4">The proxy can see your API key, audio and transcripts. Only use a proxy you trust. Unencrypted <code>ws://</code> and <code>http://</code> proxies send this data without transport encryption; use them only on trusted local networks.</p>
 <button id="closeSettings" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
 </section>

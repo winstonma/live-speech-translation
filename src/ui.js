@@ -60,6 +60,25 @@ export function createUI(env = globalThis) {
   function currentProxyUrl() {
     return normalizeProxyUrl(savedProxyUrl);
   }
+  function showNotice(el, message, isError = false) {
+    el.textContent = message;
+    el.hidden = false;
+    el.className = isError ? "mt-2 text-sm text-[#b3261e]" : "mt-2 text-sm text-[#137333]";
+  }
+  function hideNotice(el) {
+    el.hidden = true;
+    el.textContent = "";
+  }
+  function showMainNotice(message) {
+    $("mainNoticeText").textContent = message;
+    $("mainNotice").hidden = false;
+    $("mainNotice").scrollIntoView?.({ block: "nearest" });
+  }
+  function hideMainNotice() {
+    $("mainNotice").hidden = true;
+    $("mainNoticeText").textContent = "";
+  }
+  const sourceLanguageRows = [];
   for (const language of SOURCE_LANGUAGES) {
     const label = document.createElement("label");
     const input = document.createElement("input");
@@ -71,6 +90,7 @@ export function createUI(env = globalThis) {
     label.appendChild(input);
     label.appendChild(name);
     $("sourceLanguageOptions").appendChild(label);
+    sourceLanguageRows.push({ label, searchText: (language.label + " " + language.code).toLowerCase() });
   }
   for (const language of TARGET_LANGUAGES) {
     const option = document.createElement("option");
@@ -79,7 +99,15 @@ export function createUI(env = globalThis) {
     $("targetLanguage").appendChild(option);
     if (language.selectedByDefault) $("targetLanguage").value = language.code;
   }
-  const sourceOptions = [...$("sourceLanguageOptions").querySelectorAll("input")];
+  const sourceOptions = [...$("sourceLanguageOptions").querySelectorAll("input")].filter(
+    (input) => input.type === "checkbox",
+  );
+  function filterSourceLanguages(query) {
+    const normalized = query.trim().toLowerCase();
+    for (const row of sourceLanguageRows) {
+      row.label.hidden = normalized !== "" && !row.searchText.includes(normalized);
+    }
+  }
   function selectedSourceLanguages() {
     return sourceOptions.filter((option) => option.checked).map((option) => option.value);
   }
@@ -136,11 +164,16 @@ export function createUI(env = globalThis) {
     return { key, proxyUrl: key ? currentProxyUrl() : "" };
   }
   function bindSession(session) {
-    $("openSettings").onclick = () => {
+    function openSettings() {
+      hideMainNotice();
+      hideNotice($("keyMessage"));
+      hideNotice($("proxyMessage"));
       $("mainPage").hidden = true;
       $("openSettings").hidden = true;
       $("settingsPage").hidden = false;
-    };
+    }
+    $("openSettings").onclick = openSettings;
+    $("mainNoticeSettings").onclick = openSettings;
     $("closeSettings").onclick = () => {
       $("settingsPage").hidden = true;
       $("mainPage").hidden = false;
@@ -155,25 +188,39 @@ export function createUI(env = globalThis) {
     }
     $("saveKey").onclick = () => {
       const key = $("apiKey").value.trim();
-      if (!key) return env.alert("Please enter an API key.");
+      if (!key) return showNotice($("keyMessage"), "Please enter an API key.", true);
       const saved = writeStorage("gemini_api_key", key);
+      hideMainNotice();
       refreshPreconnection();
-      env.alert(saved ? "Saved." : "Key applied for this session, but could not be saved in this browser.");
+      showNotice(
+        $("keyMessage"),
+        saved ? "Saved." : "Key applied for this session, but could not be saved in this browser.",
+        !saved,
+      );
     };
     $("clearKey").onclick = () => {
       const cleared = removeStorage("gemini_api_key");
       $("apiKey").value = "";
       session.clearPrepared();
-      if (!cleared) env.alert("Key cleared for this session, but it may still be saved in this browser.");
+      if (!cleared)
+        showNotice($("keyMessage"), "Key cleared for this session, but it may still be saved in this browser.", true);
+      else hideNotice($("keyMessage"));
     };
     $("saveProxy").onclick = () => {
       const proxy = normalizeProxyUrl($("proxyUrl").value);
-      if (proxy === null) return env.alert("Please enter a valid proxy URL (ws://, wss://, http://, or https://).");
+      if (proxy === null)
+        return showNotice(
+          $("proxyMessage"),
+          "Please enter a valid proxy URL (ws://, wss://, http://, or https://).",
+          true,
+        );
       savedProxyUrl = proxy;
       const saved = proxy ? writeStorage("proxy_url", proxy) : removeStorage("proxy_url");
       $("proxyUrl").value = proxy;
+      hideMainNotice();
       refreshPreconnection();
-      env.alert(
+      showNotice(
+        $("proxyMessage"),
         saved
           ? proxy
             ? "Proxy saved."
@@ -181,6 +228,7 @@ export function createUI(env = globalThis) {
           : proxy
             ? "Proxy applied for this session, but could not be saved in this browser."
             : "Proxy cleared for this session, but browser storage could not be updated.",
+        !saved,
       );
     };
     $("clearProxy").onclick = () => {
@@ -188,7 +236,13 @@ export function createUI(env = globalThis) {
       const cleared = removeStorage("proxy_url");
       $("proxyUrl").value = "";
       refreshPreconnection();
-      if (!cleared) env.alert("Proxy cleared for this session, but it may still be saved in this browser.");
+      if (!cleared)
+        showNotice(
+          $("proxyMessage"),
+          "Proxy cleared for this session, but it may still be saved in this browser.",
+          true,
+        );
+      else hideNotice($("proxyMessage"));
     };
     function languagesChanged() {
       writeStorage("source_languages", selectedSourceLanguages().join(","));
@@ -199,11 +253,22 @@ export function createUI(env = globalThis) {
     sourceOptions.forEach((option) => {
       option.onchange = languagesChanged;
     });
+    $("sourceLanguageSearch").oninput = () => filterSourceLanguages($("sourceLanguageSearch").value);
+    $("sourceLanguages").ontoggle = () => {
+      if (!$("sourceLanguages").open) {
+        $("sourceLanguageSearch").value = "";
+        filterSourceLanguages("");
+      }
+    };
     $("sourceLanguageSummary").onclick = (event) => {
       if (session.isActive()) event.preventDefault();
     };
     document.addEventListener("click", (event) => {
-      if (!$("sourceLanguages").contains(event.target)) $("sourceLanguages").open = false;
+      if (!$("sourceLanguages").contains(event.target)) {
+        $("sourceLanguages").open = false;
+        $("sourceLanguageSearch").value = "";
+        filterSourceLanguages("");
+      }
     });
     $("autoDetect").onclick = () => {
       setSourceLanguages([]);
@@ -233,14 +298,15 @@ export function createUI(env = globalThis) {
     apiKey: () => $("apiKey").value.trim(),
     proxyUrl: () => currentProxyUrl(),
     targetLanguage: () => $("targetLanguage").value,
-    alertMissingKey: () => env.alert("Please enter an API key in Settings first."),
+    alertMissingKey: () => showMainNotice("Please enter an API key in Settings first."),
     alertInvalidProxy: () =>
-      env.alert("Please enter a valid proxy URL in Settings (ws://, wss://, http://, or https://)."),
+      showMainNotice("Please enter a valid proxy URL in Settings (ws://, wss://, http://, or https://)."),
     clearDebug: () => {
       debugLines.length = 0;
       $("debug").textContent = "";
     },
     setActive: (active) => {
+      if (active) hideMainNotice();
       const toggle = $("toggleTranscription");
       toggle.innerHTML = active
         ? '<i class="fa-solid fa-stop h-5 w-5" aria-hidden="true"></i>'

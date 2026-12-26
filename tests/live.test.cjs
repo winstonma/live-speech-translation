@@ -154,7 +154,13 @@ function createApp({
     "proxyUrl",
     "saveProxy",
     "clearProxy",
+    "mainNotice",
+    "mainNoticeText",
+    "mainNoticeSettings",
+    "keyMessage",
+    "proxyMessage",
     "sourceLanguages",
+    "sourceLanguageSearch",
     "sourceLanguageOptions",
     "sourceLanguageLabel",
     "sourceLanguageSummary",
@@ -185,6 +191,13 @@ function createApp({
     return waiting.promise;
   }
   elements.settingsPage.hidden = true;
+  elements.mainNotice.hidden = true;
+  elements.mainNotice.scrollIntoViewCalls = [];
+  elements.mainNotice.scrollIntoView = (options) => {
+    elements.mainNotice.scrollIntoViewCalls.push(options);
+  };
+  elements.keyMessage.hidden = true;
+  elements.proxyMessage.hidden = true;
   elements.apiKey.value = "test-key";
   const sourceOptions = [];
   elements.sourceLanguageOptions.appendChild = (child) => {
@@ -203,6 +216,7 @@ function createApp({
       elements.sourceLanguages,
       elements.sourceLanguageSummary,
       elements.sourceLanguageOptions,
+      elements.sourceLanguageSearch,
       elements.autoDetect,
       ...sourceOptions,
     ].includes(target);
@@ -571,7 +585,8 @@ test("settings navigation preserves key storage and restores the saved key", () 
   app.elements.apiKey.value = " saved-key ";
   app.elements.saveKey.onclick();
   assert.equal(app.storage.get("gemini_api_key"), "saved-key");
-  assert.equal(app.alerts.at(-1), "Saved.");
+  assert.equal(app.elements.keyMessage.textContent, "Saved.");
+  assert.equal(app.elements.keyMessage.hidden, false);
   app.elements.closeSettings.onclick();
   assert.equal(app.elements.settingsPage.hidden, true);
   assert.equal(app.elements.mainPage.hidden, false);
@@ -582,8 +597,41 @@ test("settings navigation preserves key storage and restores the saved key", () 
   assert.equal(app.storage.has("gemini_api_key"), false);
   assert.equal(app.elements.apiKey.value, "");
   app.elements.toggleTranscription.onclick();
-  assert.match(app.alerts.at(-1), /Settings/);
+  assert.equal(app.elements.mainNotice.hidden, false);
+  assert.match(app.elements.mainNoticeText.textContent, /Settings/);
+  assert.deepEqual(app.elements.mainNotice.scrollIntoViewCalls, [{ block: "nearest" }]);
+  app.elements.mainNoticeSettings.onclick();
+  assert.equal(app.elements.mainNotice.hidden, true);
+  assert.equal(app.elements.settingsPage.hidden, false);
+  assert.equal(app.alerts.length, 0);
   assert.equal(app.sockets[0].readyState, 3);
+});
+
+test("source language search filters options and resets when closing the menu", () => {
+  const app = createApp();
+  app.elements.sourceLanguages.open = true;
+  app.elements.sourceLanguageSearch.value = "jap";
+  app.elements.sourceLanguageSearch.oninput();
+  const visibleByLabel = app.sourceOptions.filter((option) => !option.parentElement.hidden).map((o) => o.value);
+  assert.deepEqual(visibleByLabel, ["ja"]);
+
+  app.elements.sourceLanguageSearch.value = "pt-br";
+  app.elements.sourceLanguageSearch.oninput();
+  const visibleByCode = app.sourceOptions.filter((option) => !option.parentElement.hidden).map((o) => o.value);
+  assert.deepEqual(visibleByCode, ["pt-BR"]);
+
+  app.elements.sourceLanguages.open = false;
+  app.elements.sourceLanguages.ontoggle();
+  assert.equal(app.elements.sourceLanguageSearch.value, "");
+  assert.equal(app.sourceOptions.filter((option) => !option.parentElement.hidden).length, app.sourceOptions.length);
+
+  app.elements.sourceLanguages.open = true;
+  app.elements.sourceLanguageSearch.value = "jap";
+  app.elements.sourceLanguageSearch.oninput();
+  app.documentListeners.click({ target: app.elements.targetLanguage });
+  assert.equal(app.elements.sourceLanguages.open, false);
+  assert.equal(app.elements.sourceLanguageSearch.value, "");
+  assert.equal(app.sourceOptions.filter((option) => !option.parentElement.hidden).length, app.sourceOptions.length);
 });
 
 test("blocked storage does not prevent startup or handler binding", () => {
@@ -605,13 +653,13 @@ test("blocked storage allows in-session key, proxy, language, and start actions"
   const app = createApp({ blockedStorage: true });
   app.elements.apiKey.value = "session-key";
   app.elements.saveKey.onclick();
-  assert.match(app.alerts.at(-1), /for this session/);
+  assert.match(app.elements.keyMessage.textContent, /for this session/);
   assert.equal(app.sockets.length, 1);
   assert.equal(app.sockets[0].apiKey, "session-key");
 
   app.elements.proxyUrl.value = "https://proxy.example.com/";
   app.elements.saveProxy.onclick();
-  assert.match(app.alerts.at(-1), /for this session/);
+  assert.match(app.elements.proxyMessage.textContent, /for this session/);
   assert.equal(app.sockets.length, 2);
   assert.equal(app.sockets[1].websocketBaseUrl, "wss://proxy.example.com");
 
@@ -633,7 +681,8 @@ test("blocked storage allows in-session key, proxy, language, and start actions"
   app.elements.toggleTranscription.onclick();
   app.elements.clearKey.onclick();
   assert.equal(app.elements.apiKey.value, "");
-  assert.match(app.alerts.at(-1), /may still be saved/);
+  assert.match(app.elements.keyMessage.textContent, /may still be saved/);
+  assert.equal(app.alerts.length, 0);
 });
 
 test("failed writes keep the in-session proxy and warn when clearing saved values", () => {
@@ -646,17 +695,18 @@ test("failed writes keep the in-session proxy and warn when clearing saved value
 
   app.elements.proxyUrl.value = "https://new-proxy.example.com/";
   app.elements.saveProxy.onclick();
-  assert.match(app.alerts.at(-1), /for this session/);
+  assert.match(app.elements.proxyMessage.textContent, /for this session/);
   assert.equal(app.sockets[1].websocketBaseUrl, "wss://new-proxy.example.com");
 
   app.elements.clearProxy.onclick();
-  assert.match(app.alerts.at(-1), /may still be saved/);
+  assert.match(app.elements.proxyMessage.textContent, /may still be saved/);
   assert.equal(app.sockets[2].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
 
   app.elements.clearKey.onclick();
   assert.equal(app.elements.apiKey.value, "");
-  assert.match(app.alerts.at(-1), /may still be saved/);
+  assert.match(app.elements.keyMessage.textContent, /may still be saved/);
   assert.equal(app.sockets[2].readyState, 3);
+  assert.equal(app.alerts.length, 0);
 });
 
 test("saving a proxy persists it, replaces the preconnection, and routes through the proxy", async () => {
@@ -666,7 +716,7 @@ test("saving a proxy persists it, replaces the preconnection, and routes through
   app.elements.saveProxy.onclick();
   assert.equal(app.storage.get("proxy_url"), "wss://proxy.example.com");
   assert.equal(app.elements.proxyUrl.value, "wss://proxy.example.com");
-  assert.equal(app.alerts.at(-1), "Proxy saved.");
+  assert.equal(app.elements.proxyMessage.textContent, "Proxy saved.");
   assert.equal(old.readyState, 3);
   const ws = app.sockets[1];
   assert.equal(ws.websocketBaseUrl, "wss://proxy.example.com");
@@ -683,13 +733,14 @@ test("saving a proxy persists it, replaces the preconnection, and routes through
 
   restored.elements.proxyUrl.value = "bad proxy url";
   restored.elements.saveProxy.onclick();
-  assert.match(restored.alerts.at(-1), /valid proxy URL/);
+  assert.match(restored.elements.proxyMessage.textContent, /valid proxy URL/);
   assert.equal(restored.storage.get("proxy_url"), "wss://proxy.example.com");
 
   restored.elements.clearProxy.onclick();
   assert.equal(restored.storage.has("proxy_url"), false);
   assert.equal(restored.elements.proxyUrl.value, "");
   assert.equal(restored.sockets[1].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+  assert.equal(restored.alerts.length, 0);
 });
 
 test("proxy hostnames without a scheme default to wss", () => {
@@ -707,7 +758,9 @@ test("invalid saved proxy does not fall back to a direct connection", async () =
   await app.elements.toggleTranscription.onclick();
   assert.equal(app.sockets.length, 0);
   assert.equal(app.track.stopped, false);
-  assert.match(app.alerts.at(-1), /valid proxy URL/);
+  assert.equal(app.elements.mainNotice.hidden, false);
+  assert.match(app.elements.mainNoticeText.textContent, /valid proxy URL/);
+  assert.equal(app.alerts.length, 0);
 });
 
 test("unsaved proxy input is ignored until saved", () => {
@@ -732,7 +785,8 @@ test("saving an invalid proxy keeps the existing preconnection", () => {
   assert.equal(app.storage.has("proxy_url"), false);
   assert.equal(app.sockets.length, 1);
   assert.equal(ws.readyState, 0);
-  assert.match(app.alerts.at(-1), /valid proxy URL/);
+  assert.match(app.elements.proxyMessage.textContent, /valid proxy URL/);
+  assert.equal(app.alerts.length, 0);
 });
 
 test("automatic reconnection keeps using the proxy", async () => {
