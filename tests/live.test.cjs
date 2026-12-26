@@ -123,6 +123,7 @@ function createApp({
   savedLanguages = null,
   savedTarget = null,
   blockedStorage = false,
+  failWrites = false,
 } = {}) {
   const elements = {};
   function element(tagName = "div") {
@@ -387,8 +388,14 @@ function createApp({
         if (blockedStorage) throw new Error("The operation is insecure.");
         return storage.get(key) ?? null;
       },
-      setItem: (key, value) => storage.set(key, value),
-      removeItem: (key) => storage.delete(key),
+      setItem: (key, value) => {
+        if (blockedStorage || failWrites) throw new Error("The operation is insecure.");
+        storage.set(key, value);
+      },
+      removeItem: (key) => {
+        if (blockedStorage || failWrites) throw new Error("The operation is insecure.");
+        storage.delete(key);
+      },
     },
     GoogleGenAI,
     AbortController,
@@ -592,6 +599,64 @@ test("blocked storage does not prevent startup or handler binding", () => {
   app.elements.closeSettings.onclick();
   assert.equal(app.elements.settingsPage.hidden, true);
   assert.equal(app.elements.mainPage.hidden, false);
+});
+
+test("blocked storage allows in-session key, proxy, language, and start actions", async () => {
+  const app = createApp({ blockedStorage: true });
+  app.elements.apiKey.value = "session-key";
+  app.elements.saveKey.onclick();
+  assert.match(app.alerts.at(-1), /for this session/);
+  assert.equal(app.sockets.length, 1);
+  assert.equal(app.sockets[0].apiKey, "session-key");
+
+  app.elements.proxyUrl.value = "https://proxy.example.com/";
+  app.elements.saveProxy.onclick();
+  assert.match(app.alerts.at(-1), /for this session/);
+  assert.equal(app.sockets.length, 2);
+  assert.equal(app.sockets[1].websocketBaseUrl, "wss://proxy.example.com");
+
+  app.elements.targetLanguage.value = "en";
+  app.elements.targetLanguage.onchange();
+  assert.equal(app.sockets.length, 3);
+  assert.equal(app.sockets[2].websocketBaseUrl, "wss://proxy.example.com");
+
+  app.elements.clearProxy.onclick();
+  assert.equal(app.sockets.length, 4);
+  assert.equal(app.sockets[3].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+
+  const starting = app.elements.toggleTranscription.onclick();
+  app.sockets[3].open();
+  app.sockets[3].message({ setupComplete: {} });
+  await starting;
+  assert.equal(app.worklets.length, 1);
+
+  app.elements.toggleTranscription.onclick();
+  app.elements.clearKey.onclick();
+  assert.equal(app.elements.apiKey.value, "");
+  assert.match(app.alerts.at(-1), /may still be saved/);
+});
+
+test("failed writes keep the in-session proxy and warn when clearing saved values", () => {
+  const app = createApp({
+    failWrites: true,
+    savedKey: "saved-key",
+    savedProxy: "wss://old-proxy.example.com",
+  });
+  assert.equal(app.sockets[0].websocketBaseUrl, "wss://old-proxy.example.com");
+
+  app.elements.proxyUrl.value = "https://new-proxy.example.com/";
+  app.elements.saveProxy.onclick();
+  assert.match(app.alerts.at(-1), /for this session/);
+  assert.equal(app.sockets[1].websocketBaseUrl, "wss://new-proxy.example.com");
+
+  app.elements.clearProxy.onclick();
+  assert.match(app.alerts.at(-1), /may still be saved/);
+  assert.equal(app.sockets[2].websocketBaseUrl, "wss://generativelanguage.googleapis.com");
+
+  app.elements.clearKey.onclick();
+  assert.equal(app.elements.apiKey.value, "");
+  assert.match(app.alerts.at(-1), /may still be saved/);
+  assert.equal(app.sockets[2].readyState, 3);
 });
 
 test("saving a proxy persists it, replaces the preconnection, and routes through the proxy", async () => {

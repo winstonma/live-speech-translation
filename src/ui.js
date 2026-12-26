@@ -38,10 +38,27 @@ export function createUI(env = globalThis) {
     $("status").textContent = t;
     log("[status] " + t);
   }
+  let savedProxyUrl = "";
+  function writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (err) {
+      log("Could not save " + key + ": " + err.message);
+      return false;
+    }
+  }
+  function removeStorage(key) {
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch (err) {
+      log("Could not clear " + key + ": " + err.message);
+      return false;
+    }
+  }
   function currentProxyUrl() {
-    const saved = localStorage.getItem("proxy_url");
-    if (saved === null) return "";
-    return normalizeProxyUrl(saved);
+    return normalizeProxyUrl(savedProxyUrl);
   }
   for (const language of SOURCE_LANGUAGES) {
     const label = document.createElement("label");
@@ -104,6 +121,9 @@ export function createUI(env = globalThis) {
     return { originalEl, translatedEl };
   }
   function restorePreferences() {
+    const proxy = localStorage.getItem("proxy_url");
+    savedProxyUrl = proxy === null ? "" : proxy;
+    if (proxy) $("proxyUrl").value = proxy;
     const languages = localStorage.getItem("source_languages");
     const legacyLanguage = localStorage.getItem("source_language");
     if (languages !== null) setSourceLanguages(languages ? languages.split(",") : []);
@@ -111,8 +131,6 @@ export function createUI(env = globalThis) {
     const target = localStorage.getItem("target_language");
     if (target !== null && [...$("targetLanguage").options].some((option) => option.value === target))
       $("targetLanguage").value = target;
-    const proxy = localStorage.getItem("proxy_url");
-    if (proxy) $("proxyUrl").value = proxy;
     const key = localStorage.getItem("gemini_api_key");
     if (key) $("apiKey").value = key;
     return { key, proxyUrl: key ? currentProxyUrl() : "" };
@@ -138,36 +156,43 @@ export function createUI(env = globalThis) {
     $("saveKey").onclick = () => {
       const key = $("apiKey").value.trim();
       if (!key) return env.alert("Please enter an API key.");
-      localStorage.setItem("gemini_api_key", key);
+      const saved = writeStorage("gemini_api_key", key);
       refreshPreconnection();
-      env.alert("Saved.");
+      env.alert(saved ? "Saved." : "Key applied for this session, but could not be saved in this browser.");
     };
     $("clearKey").onclick = () => {
-      localStorage.removeItem("gemini_api_key");
+      const cleared = removeStorage("gemini_api_key");
       $("apiKey").value = "";
       session.clearPrepared();
+      if (!cleared) env.alert("Key cleared for this session, but it may still be saved in this browser.");
     };
     $("saveProxy").onclick = () => {
       const proxy = normalizeProxyUrl($("proxyUrl").value);
       if (proxy === null) return env.alert("Please enter a valid proxy URL (ws://, wss://, http://, or https://).");
-      if (proxy) {
-        localStorage.setItem("proxy_url", proxy);
-        $("proxyUrl").value = proxy;
-      } else {
-        localStorage.removeItem("proxy_url");
-        $("proxyUrl").value = "";
-      }
+      savedProxyUrl = proxy;
+      const saved = proxy ? writeStorage("proxy_url", proxy) : removeStorage("proxy_url");
+      $("proxyUrl").value = proxy;
       refreshPreconnection();
-      env.alert(proxy ? "Proxy saved." : "Proxy cleared.");
+      env.alert(
+        saved
+          ? proxy
+            ? "Proxy saved."
+            : "Proxy cleared."
+          : proxy
+            ? "Proxy applied for this session, but could not be saved in this browser."
+            : "Proxy cleared for this session, but browser storage could not be updated.",
+      );
     };
     $("clearProxy").onclick = () => {
-      localStorage.removeItem("proxy_url");
+      savedProxyUrl = "";
+      const cleared = removeStorage("proxy_url");
       $("proxyUrl").value = "";
       refreshPreconnection();
+      if (!cleared) env.alert("Proxy cleared for this session, but it may still be saved in this browser.");
     };
     function languagesChanged() {
-      localStorage.setItem("source_languages", selectedSourceLanguages().join(","));
-      localStorage.setItem("target_language", $("targetLanguage").value);
+      writeStorage("source_languages", selectedSourceLanguages().join(","));
+      writeStorage("target_language", $("targetLanguage").value);
       updateLanguageControls(false);
       refreshPreconnection(true);
     }
