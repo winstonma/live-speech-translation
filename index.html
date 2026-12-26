@@ -25,13 +25,7 @@
 <div class="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[720px] items-end gap-2.5 rounded-t-[10px] bg-[#202124] p-2.5">
 <div class="min-w-0 flex-1">
 <div class="mb-1 text-sm text-[#a8c7fa]">Original</div>
-<details id="sourceLanguages" class="relative min-w-0 flex-1 text-[#a8c7fa]">
-<summary id="sourceLanguageSummary" aria-label="Source languages: Japanese" class="flex list-none cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#5f6368] p-3 text-base after:shrink-0 after:content-['▾'] aria-disabled:cursor-default aria-disabled:opacity-50 [&::-webkit-details-marker]:hidden"><span id="sourceLanguageLabel" class="truncate"></span></summary>
-<fieldset id="sourceLanguageOptions" aria-label="Source languages (select multiple)" class="absolute inset-x-0 bottom-full z-10 mb-1 max-h-[min(300px,50vh)] overflow-auto rounded-[10px] border border-[#5f6368] bg-[#202124] p-2 [&_label]:flex [&_label]:cursor-pointer [&_label]:items-center [&_label]:gap-2 [&_label]:p-1.5">
-  <input id="sourceLanguageSearch" type="search" placeholder="Filter languages..." aria-label="Filter source languages" class="mb-1 w-full rounded-md border border-[#5f6368] bg-[#303134] px-2.5 py-1.5 text-sm text-white placeholder-[#9aa0a6]">
-  <button id="autoDetect" type="button" class="w-full cursor-pointer p-2 text-left text-sm text-[#a8c7fa] disabled:cursor-default disabled:text-[#5f6368]">Auto-detect (clear selection)</button>
-</fieldset>
-</details>
+<button id="sourceLanguagesButton" type="button" aria-haspopup="dialog" aria-controls="sourceLanguageDialog" aria-expanded="false" aria-label="Source languages: Japanese" class="flex min-h-12 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#5f6368] p-3 text-left text-base text-[#a8c7fa] disabled:cursor-default disabled:opacity-50"><span id="sourceLanguageLabel" class="truncate"></span><span class="shrink-0" aria-hidden="true">▾</span></button>
 </div>
 <button id="toggleTranscription" type="button" aria-label="Start transcription" title="Start transcription" data-active="false" class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[#5f6368] bg-[#111] text-white data-[active=true]:bg-[#b3261e]"><i class="fa-solid fa-microphone h-5 w-5" aria-hidden="true"></i></button>
 <div class="min-w-0 flex-1">
@@ -64,6 +58,24 @@
 <p class="my-4">The proxy can see your API key, audio and transcripts. Only use a proxy you trust. Unencrypted <code>ws://</code> and <code>http://</code> proxies send this data without transport encryption; use them only on trusted local networks.</p>
 <button id="closeSettings" type="button" class="mt-2 w-full cursor-pointer rounded-[10px] bg-[#f1f1f1] p-3 text-base text-[#111]">Back to transcription</button>
 </section>
+<dialog id="sourceLanguageDialog" aria-labelledby="sourceLanguageDialogTitle" aria-describedby="sourceLanguageDialogDescription" class="bottom-[var(--picker-bottom-inset,0px)] m-auto w-[min(560px,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-2xl border border-[#5f6368] bg-[#202124] p-0 text-white shadow-2xl backdrop:bg-black/50 open:flex open:max-h-[min(80dvh,640px,var(--picker-max-height,640px))] open:flex-col max-sm:m-0 max-sm:mt-auto max-sm:w-full max-sm:open:max-h-[min(85dvh,var(--picker-max-height,85dvh))] max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0">
+  <div class="flex shrink-0 items-start justify-between gap-3 border-b border-[#3c4043] px-4 py-3">
+    <div class="min-w-0">
+      <h2 id="sourceLanguageDialogTitle" class="text-lg font-semibold">Original languages</h2>
+      <p id="sourceLanguageDialogDescription" class="mt-0.5 text-sm text-[#9aa0a6]">Select one or more, or leave all unchecked to auto-detect.</p>
+    </div>
+    <button id="closeSourceLanguages" type="button" autofocus aria-label="Close language picker" class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-[#a8c7fa] active:bg-[#303134]"><i class="fa-solid fa-xmark h-5 w-5" aria-hidden="true"></i></button>
+  </div>
+  <div class="shrink-0 px-4 pt-3 pb-2">
+    <input id="sourceLanguageSearch" type="search" placeholder="Filter languages..." aria-label="Filter source languages" class="min-h-12 w-full rounded-[10px] border border-[#5f6368] bg-[#303134] px-3.5 text-base text-white placeholder-[#9aa0a6]">
+  </div>
+  <fieldset id="sourceLanguageOptions" aria-label="Source languages (select multiple)" class="min-h-24 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 [&_input]:h-5 [&_input]:w-5 [&_input]:shrink-0 [&_input]:accent-[#a8c7fa] [&_label]:flex [&_label]:min-h-12 [&_label]:cursor-pointer [&_label]:items-center [&_label]:gap-3 [&_label]:rounded-lg [&_label]:px-3 [&_label]:py-2 [&_label]:text-base [&_label]:active:bg-[#303134]"></fieldset>
+  <p id="sourceLanguageEmpty" hidden class="px-4 pb-3 text-center text-sm text-[#9aa0a6]">No languages match that search.</p>
+  <div class="flex shrink-0 items-center justify-between gap-3 border-t border-[#3c4043] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <button id="autoDetect" type="button" class="min-h-12 cursor-pointer rounded-[10px] px-3 text-base text-[#a8c7fa] active:bg-[#303134]">Auto-detect</button>
+    <button id="confirmSourceLanguages" type="button" class="min-h-12 cursor-pointer rounded-[10px] bg-[#a8c7fa] px-5 text-base font-medium text-[#062e6f] active:bg-[#c2d7ff]">Done</button>
+  </div>
+</dialog>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

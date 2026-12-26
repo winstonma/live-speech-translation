@@ -104,9 +104,66 @@ export function createUI(env = globalThis) {
   );
   function filterSourceLanguages(query) {
     const normalized = query.trim().toLowerCase();
+    let visible = 0;
     for (const row of sourceLanguageRows) {
-      row.label.hidden = normalized !== "" && !row.searchText.includes(normalized);
+      const matches = normalized === "" || row.searchText.includes(normalized);
+      row.label.hidden = !matches;
+      if (matches) visible++;
     }
+    $("sourceLanguageEmpty").hidden = visible > 0;
+  }
+  function resetSourceLanguageSearch() {
+    $("sourceLanguageSearch").value = "";
+    filterSourceLanguages("");
+  }
+  let sourceLanguagesViewportHandler = null;
+  let sourceLanguagePickerClosed = () => {};
+  function syncSourceLanguageDialogViewport() {
+    const dialog = $("sourceLanguageDialog");
+    const viewport = window.visualViewport;
+    if (!dialog.open || !viewport) return;
+    const maxHeight = Math.max(0, viewport.height - 24);
+    const bottomInset = Math.max(0, (window.innerHeight || viewport.height) - viewport.height - viewport.offsetTop);
+    dialog.style?.setProperty?.("--picker-max-height", `${maxHeight}px`);
+    dialog.style?.setProperty?.("--picker-bottom-inset", `${bottomInset}px`);
+  }
+  function addSourceLanguageViewportListeners() {
+    const viewport = window.visualViewport;
+    if (!viewport || typeof viewport.addEventListener !== "function" || sourceLanguagesViewportHandler) return;
+    sourceLanguagesViewportHandler = () => syncSourceLanguageDialogViewport();
+    viewport.addEventListener("resize", sourceLanguagesViewportHandler);
+    viewport.addEventListener("scroll", sourceLanguagesViewportHandler);
+  }
+  function removeSourceLanguageViewportListeners() {
+    const viewport = window.visualViewport;
+    if (!viewport || typeof viewport.removeEventListener !== "function" || !sourceLanguagesViewportHandler) return;
+    viewport.removeEventListener("resize", sourceLanguagesViewportHandler);
+    viewport.removeEventListener("scroll", sourceLanguagesViewportHandler);
+    sourceLanguagesViewportHandler = null;
+  }
+  function resetSourceLanguagePickerState() {
+    $("sourceLanguagesButton").setAttribute("aria-expanded", "false");
+    resetSourceLanguageSearch();
+    sourceLanguagePickerClosed();
+  }
+  function openSourceLanguagePicker() {
+    const dialog = $("sourceLanguageDialog");
+    resetSourceLanguageSearch();
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    $("sourceLanguagesButton").setAttribute("aria-expanded", "true");
+    syncSourceLanguageDialogViewport();
+    addSourceLanguageViewportListeners();
+  }
+  function closeSourceLanguagePicker() {
+    const dialog = $("sourceLanguageDialog");
+    if (dialog.open) {
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    }
+    removeSourceLanguageViewportListeners();
+    resetSourceLanguagePickerState();
+    $("sourceLanguagesButton").focus?.();
   }
   function selectedSourceLanguages() {
     return sourceOptions.filter((option) => option.checked).map((option) => option.value);
@@ -122,10 +179,11 @@ export function createUI(env = globalThis) {
     $("sourceLanguageLabel").textContent = selected.length
       ? selected.map((option) => SOURCE_LANGUAGES.find((language) => language.code === option.value).label).join(", ")
       : "Auto-detect";
-    $("sourceLanguageSummary").setAttribute("aria-label", "Source languages: " + $("sourceLanguageLabel").textContent);
+    $("sourceLanguagesButton").setAttribute("aria-label", "Source languages: " + $("sourceLanguageLabel").textContent);
     $("sourceLanguageOptions").disabled = disabled;
-    $("sourceLanguageSummary").setAttribute("aria-disabled", String(disabled));
-    if (disabled) $("sourceLanguages").open = false;
+    $("sourceLanguagesButton").disabled = disabled;
+    $("sourceLanguagesButton").setAttribute("aria-disabled", String(disabled));
+    if (disabled && $("sourceLanguageDialog").open) closeSourceLanguagePicker();
     $("targetLanguage").disabled = disabled;
   }
   function addResult() {
@@ -244,35 +302,42 @@ export function createUI(env = globalThis) {
         );
       else hideNotice($("proxyMessage"));
     };
+    let sourceLanguagesDirty = false;
+    sourceLanguagePickerClosed = () => {
+      if (!sourceLanguagesDirty) return;
+      sourceLanguagesDirty = false;
+      refreshPreconnection(true);
+    };
     function languagesChanged() {
       writeStorage("source_languages", selectedSourceLanguages().join(","));
       writeStorage("target_language", $("targetLanguage").value);
       updateLanguageControls(false);
-      refreshPreconnection(true);
+      if ($("sourceLanguageDialog").open) sourceLanguagesDirty = true;
+      else {
+        sourceLanguagesDirty = false;
+        refreshPreconnection(true);
+      }
     }
     sourceOptions.forEach((option) => {
       option.onchange = languagesChanged;
     });
     $("sourceLanguageSearch").oninput = () => filterSourceLanguages($("sourceLanguageSearch").value);
-    $("sourceLanguages").ontoggle = () => {
-      if (!$("sourceLanguages").open) {
-        $("sourceLanguageSearch").value = "";
-        filterSourceLanguages("");
-      }
+    $("sourceLanguagesButton").onclick = () => {
+      if (!session.isActive()) openSourceLanguagePicker();
     };
-    $("sourceLanguageSummary").onclick = (event) => {
-      if (session.isActive()) event.preventDefault();
+    $("closeSourceLanguages").onclick = closeSourceLanguagePicker;
+    $("confirmSourceLanguages").onclick = closeSourceLanguagePicker;
+    $("sourceLanguageDialog").onclose = () => {
+      removeSourceLanguageViewportListeners();
+      resetSourceLanguagePickerState();
     };
-    document.addEventListener("click", (event) => {
-      if (!$("sourceLanguages").contains(event.target)) {
-        $("sourceLanguages").open = false;
-        $("sourceLanguageSearch").value = "";
-        filterSourceLanguages("");
-      }
-    });
+    $("sourceLanguageDialog").onclick = (event) => {
+      if (event.target === $("sourceLanguageDialog")) closeSourceLanguagePicker();
+    };
     $("autoDetect").onclick = () => {
       setSourceLanguages([]);
       languagesChanged();
+      closeSourceLanguagePicker();
     };
     $("targetLanguage").onchange = languagesChanged;
     $("toggleTranscription").onclick = () => (session.isActive() ? session.stop() : session.start());

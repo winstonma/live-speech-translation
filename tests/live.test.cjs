@@ -141,6 +141,29 @@ function createApp({
       setAttribute(name, value) {
         this[name] = value;
       },
+      removeAttribute(name) {
+        delete this[name];
+        if (name === "open") this.open = false;
+      },
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+        this.onclose?.({ type: "close" });
+      },
+      style: {
+        properties: {},
+        setProperty(name, value) {
+          this.properties[name] = value;
+        },
+        removeProperty(name) {
+          delete this.properties[name];
+        },
+      },
+      focus() {
+        this.focused = true;
+      },
     };
   }
   for (const id of [
@@ -159,11 +182,14 @@ function createApp({
     "mainNoticeSettings",
     "keyMessage",
     "proxyMessage",
-    "sourceLanguages",
+    "sourceLanguagesButton",
+    "sourceLanguageDialog",
+    "closeSourceLanguages",
+    "confirmSourceLanguages",
     "sourceLanguageSearch",
     "sourceLanguageOptions",
+    "sourceLanguageEmpty",
     "sourceLanguageLabel",
-    "sourceLanguageSummary",
     "autoDetect",
     "targetLanguage",
     "toggleTranscription",
@@ -173,6 +199,8 @@ function createApp({
   ]) {
     elements[id] = element(id === "targetLanguage" ? "select" : id === "sourceLanguageOptions" ? "fieldset" : "div");
   }
+  elements.sourceLanguageDialog.open = false;
+  elements.sourceLanguageEmpty.hidden = true;
   const statusWaiters = [];
   let status = elements.status.textContent;
   Object.defineProperty(elements.status, "textContent", {
@@ -211,15 +239,6 @@ function createApp({
       return this.children;
     },
   });
-  elements.sourceLanguages.contains = (target) =>
-    [
-      elements.sourceLanguages,
-      elements.sourceLanguageSummary,
-      elements.sourceLanguageOptions,
-      elements.sourceLanguageSearch,
-      elements.autoDetect,
-      ...sourceOptions,
-    ].includes(target);
   Object.defineProperty(elements.targetLanguage, "selectedOptions", {
     get() {
       return this.options.filter((option) => option.value === this.value);
@@ -369,6 +388,20 @@ function createApp({
   const documentListeners = {};
   const scrollToCalls = [];
   const scrollingElement = { scrollHeight: 1000, scrollTop: 0 };
+  const visualViewportListeners = { resize: [], scroll: [] };
+  const visualViewport = {
+    height: 800,
+    offsetTop: 0,
+    addEventListener(type, listener) {
+      visualViewportListeners[type].push(listener);
+    },
+    removeEventListener(type, listener) {
+      visualViewportListeners[type] = visualViewportListeners[type].filter((item) => item !== listener);
+    },
+    dispatch(type) {
+      for (const listener of [...visualViewportListeners[type]]) listener();
+    },
+  };
   const context = {
     document: {
       getElementById: (id) => elements[id],
@@ -381,6 +414,7 @@ function createApp({
     window: {
       AudioContext,
       innerHeight: 800,
+      visualViewport,
       scrollTo: (x, y) => {
         scrollToCalls.push([x, y]);
         scrollingElement.scrollTop = Math.max(
@@ -462,6 +496,7 @@ function createApp({
     storage,
     alerts,
     window: context.window,
+    visualViewportListeners,
     scrollToCalls,
     scrollingElement,
     get microphoneRequests() {
@@ -470,13 +505,71 @@ function createApp({
   };
 }
 
-test("source language menu closes only when clicking outside", () => {
+test("source language picker opens as a modal and closes via backdrop, buttons, or close event", () => {
   const app = createApp();
-  app.elements.sourceLanguages.open = true;
-  app.documentListeners.click({ target: app.sourceOptions[0] });
-  assert.equal(app.elements.sourceLanguages.open, true);
-  app.documentListeners.click({ target: app.elements.targetLanguage });
-  assert.equal(app.elements.sourceLanguages.open, false);
+  assert.equal(app.elements.sourceLanguageDialog.open, false);
+  app.elements.sourceLanguagesButton.onclick();
+  assert.equal(app.elements.sourceLanguageDialog.open, true);
+  assert.equal(app.elements.sourceLanguagesButton["aria-expanded"], "true");
+  app.elements.sourceLanguageDialog.onclick({ target: app.elements.sourceLanguageOptions });
+  assert.equal(app.elements.sourceLanguageDialog.open, true);
+  app.elements.sourceLanguageDialog.onclick({ target: app.elements.sourceLanguageDialog });
+  assert.equal(app.elements.sourceLanguageDialog.open, false);
+  assert.equal(app.elements.sourceLanguagesButton["aria-expanded"], "false");
+  app.elements.sourceLanguagesButton.onclick();
+  app.elements.confirmSourceLanguages.onclick();
+  assert.equal(app.elements.sourceLanguageDialog.open, false);
+  app.elements.sourceLanguagesButton.onclick();
+  app.elements.closeSourceLanguages.onclick();
+  assert.equal(app.elements.sourceLanguageDialog.open, false);
+  app.elements.sourceLanguagesButton.onclick();
+  app.elements.sourceLanguageDialog.close();
+  assert.equal(app.elements.sourceLanguagesButton["aria-expanded"], "false");
+});
+
+test("source language picker resizes above the on-screen keyboard", () => {
+  const app = createApp();
+  app.elements.sourceLanguagesButton.onclick();
+  const dialog = app.elements.sourceLanguageDialog;
+  assert.equal(dialog.style.properties["--picker-max-height"], "776px");
+  assert.equal(dialog.style.properties["--picker-bottom-inset"], "0px");
+  app.window.visualViewport.height = 420;
+  app.window.visualViewport.dispatch("resize");
+  assert.equal(dialog.style.properties["--picker-max-height"], "396px");
+  assert.equal(dialog.style.properties["--picker-bottom-inset"], "380px");
+  app.elements.confirmSourceLanguages.onclick();
+  assert.equal(app.visualViewportListeners.resize.length, 0);
+  assert.equal(app.visualViewportListeners.scroll.length, 0);
+});
+
+test("source language changes reconnect once when the picker closes", () => {
+  const app = createApp({ savedKey: "saved-key" });
+  const old = app.sockets[0];
+  app.elements.sourceLanguagesButton.onclick();
+  for (const code of ["en-US", "ko"]) {
+    const option = app.sourceOptions.find((item) => item.value === code);
+    option.checked = true;
+    option.onchange();
+  }
+  assert.equal(app.sockets.length, 1);
+  assert.notEqual(old.readyState, 3);
+  assert.equal(app.storage.get("source_languages"), "en-US,ja,ko");
+  assert.equal(app.elements.sourceLanguageLabel.textContent, "English (US), Japanese, Korean");
+  app.elements.confirmSourceLanguages.onclick();
+  assert.equal(old.readyState, 3);
+  assert.equal(app.sockets.length, 2);
+
+  const second = app.sockets[1];
+  app.elements.sourceLanguagesButton.onclick();
+  const korean = app.sourceOptions.find((item) => item.value === "ko");
+  korean.checked = false;
+  korean.onchange();
+  assert.equal(app.sockets.length, 2);
+  assert.notEqual(second.readyState, 3);
+  app.elements.sourceLanguageDialog.close();
+  assert.equal(second.readyState, 3);
+  assert.equal(app.sockets.length, 3);
+  assert.equal(app.storage.get("source_languages"), "en-US,ja");
 });
 
 test("transcription follows new output at the bottom and stops when scrolled up", async () => {
@@ -607,29 +700,39 @@ test("settings navigation preserves key storage and restores the saved key", () 
   assert.equal(app.sockets[0].readyState, 3);
 });
 
-test("source language search filters options and resets when closing the menu", () => {
+test("source language search filters options, shows an empty state, and resets when closing the picker", () => {
   const app = createApp();
-  app.elements.sourceLanguages.open = true;
+  app.elements.sourceLanguagesButton.onclick();
+  assert.equal(app.elements.sourceLanguageEmpty.hidden, true);
   app.elements.sourceLanguageSearch.value = "jap";
   app.elements.sourceLanguageSearch.oninput();
   const visibleByLabel = app.sourceOptions.filter((option) => !option.parentElement.hidden).map((o) => o.value);
   assert.deepEqual(visibleByLabel, ["ja"]);
+  assert.equal(app.elements.sourceLanguageEmpty.hidden, true);
+
+  app.elements.sourceLanguageSearch.value = "zzzz";
+  app.elements.sourceLanguageSearch.oninput();
+  assert.deepEqual(
+    app.sourceOptions.filter((option) => !option.parentElement.hidden),
+    [],
+  );
+  assert.equal(app.elements.sourceLanguageEmpty.hidden, false);
 
   app.elements.sourceLanguageSearch.value = "pt-br";
   app.elements.sourceLanguageSearch.oninput();
   const visibleByCode = app.sourceOptions.filter((option) => !option.parentElement.hidden).map((o) => o.value);
   assert.deepEqual(visibleByCode, ["pt-BR"]);
+  assert.equal(app.elements.sourceLanguageEmpty.hidden, true);
 
-  app.elements.sourceLanguages.open = false;
-  app.elements.sourceLanguages.ontoggle();
+  app.elements.confirmSourceLanguages.onclick();
   assert.equal(app.elements.sourceLanguageSearch.value, "");
   assert.equal(app.sourceOptions.filter((option) => !option.parentElement.hidden).length, app.sourceOptions.length);
+  assert.equal(app.elements.sourceLanguageEmpty.hidden, true);
 
-  app.elements.sourceLanguages.open = true;
+  app.elements.sourceLanguagesButton.onclick();
   app.elements.sourceLanguageSearch.value = "jap";
   app.elements.sourceLanguageSearch.oninput();
-  app.documentListeners.click({ target: app.elements.targetLanguage });
-  assert.equal(app.elements.sourceLanguages.open, false);
+  app.elements.sourceLanguageDialog.close();
   assert.equal(app.elements.sourceLanguageSearch.value, "");
   assert.equal(app.sourceOptions.filter((option) => !option.parentElement.hidden).length, app.sourceOptions.length);
 });
