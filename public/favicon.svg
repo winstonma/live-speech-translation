@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Live Speech Translation</title>
+  <rect width="64" height="64" rx="14" fill="#202124"/>
+  <rect x="24" y="11" width="16" height="27" rx="8" fill="#a8c7fa"/>
+  <path d="M17 30a15 15 0 0 0 30 0" fill="none" stroke="#a8c7fa" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 45v9M23 54h18" fill="none" stroke="#a8c7fa" stroke-width="4" stroke-linecap="round"/>
+</svg>
