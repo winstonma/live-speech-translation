@@ -802,6 +802,44 @@ test("preconnection failures are reported and Start can retry", async () => {
   assert.equal(app.worklets.length, 1);
 });
 
+test("synchronous GoogleGenAI constructor errors are reported and Start can retry", async () => {
+  let attempts = 0;
+  let socket = null;
+  class FlakyGoogleGenAI {
+    constructor() {
+      attempts++;
+      if (attempts === 1) throw new Error("SDK initialization failed");
+      this.live = {
+        apiClient: { getWebsocketBaseUrl: () => "wss://generativelanguage.googleapis.com/" },
+        connect: (params) =>
+          new Promise((resolve) => {
+            socket = {
+              params,
+              resolve,
+              sent: [],
+              sendRealtimeInput(message) {
+                this.sent.push(message);
+              },
+              close() {},
+            };
+          }),
+      };
+    }
+  }
+  const app = createApp({ savedKey: "saved-key", googleGenAI: FlakyGoogleGenAI });
+  await app.waitForStatus(/Failed: SDK initialization failed/);
+  assert.equal(attempts, 1);
+  assert.equal(socket, null);
+  assert.match(app.elements.status.textContent, /Failed: SDK initialization failed/);
+  const starting = app.elements.toggleTranscription.onclick();
+  assert.equal(attempts, 2);
+  assert.ok(socket);
+  socket.resolve(socket);
+  socket.params.callbacks.onmessage({ setupComplete: {} });
+  await starting;
+  assert.equal(app.worklets.length, 1);
+});
+
 test("saving or clearing the key replaces or closes the preconnection", async () => {
   const app = createApp({ savedKey: "old-key" });
   const old = app.sockets[0];

@@ -108,7 +108,7 @@ export function createSessionController({ ui, GoogleGenAI, workletCode, env = gl
     const base64 = env.btoa(String.fromCharCode(...bytes));
     session.live.sendRealtimeInput({ audio: { data: base64, mimeType: "audio/pcm;rate=16000" } });
   }
-  function connect(session, apiKey) {
+  async function connect(session, apiKey) {
     const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } });
     const liveApiClient = client.live.apiClient;
     const getWebsocketBaseUrl = liveApiClient.getWebsocketBaseUrl.bind(liveApiClient);
