@@ -188,15 +188,17 @@ export function createUI(env = globalThis) {
   }
   function addResult() {
     const block = document.createElement("div");
-    block.className = "border-b border-[#eee] py-3";
+    block.className = "rounded-xl border border-[#e5e8eb] bg-[#f8f9fa] p-4";
     const originalLabel = document.createElement("div");
     originalLabel.textContent = "Original";
+    originalLabel.className = "text-sm font-semibold text-[#5f6368]";
     const originalEl = document.createElement("div");
-    originalEl.className = "text-[15px] whitespace-pre-wrap text-[#666]";
+    originalEl.className = "mt-1 text-base leading-relaxed whitespace-pre-wrap text-[#3c4043] md:text-lg";
     const translatedLabel = document.createElement("div");
     translatedLabel.textContent = $("targetLanguage").selectedOptions[0].textContent;
+    translatedLabel.className = "mt-3 text-sm font-semibold text-[#5f6368]";
     const translatedEl = document.createElement("div");
-    translatedEl.className = "mt-1 text-xl font-bold whitespace-pre-wrap text-black";
+    translatedEl.className = "mt-1 text-2xl leading-[1.45] font-bold whitespace-pre-wrap text-[#111] md:text-[28px]";
     block.appendChild(originalLabel);
     block.appendChild(originalEl);
     block.appendChild(translatedLabel);
